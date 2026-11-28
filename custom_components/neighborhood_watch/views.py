@@ -6,12 +6,40 @@ from __future__ import annotations
 
 from aiohttp import web
 
+try:  # Home Assistant 2026.10 replaced voluptuous with probatio (same API).
+    import probatio as vol
+except ImportError:  # pragma: no cover - older Home Assistant
+    import voluptuous as vol
+
+from homeassistant.components import websocket_api
 from homeassistant.components.http import HomeAssistantView
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.http import KEY_HASS
 
 from . import dataset
 from .const import DOMAIN
 from .engine import WatchEngine
+
+
+def _watch(hass: HomeAssistant) -> WatchEngine | None:
+    return next(
+        (
+            e.runtime_data
+            for e in hass.config_entries.async_loaded_entries(DOMAIN)
+            if isinstance(getattr(e, "runtime_data", None), WatchEngine)
+        ),
+        None,
+    )
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/activity", vol.Optional("days", default=7): vol.All(int, vol.Range(min=1, max=30))}
+)
+@callback
+def ws_activity(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """The card's Activity section (any signed-in user, like the photos themselves)."""
+    watch = _watch(hass)
+    connection.send_result(msg["id"], {"visits": watch.activity(msg["days"]) if watch else []})
 
 
 class FrameView(HomeAssistantView):
@@ -24,14 +52,7 @@ class FrameView(HomeAssistantView):
         if not sid.isalnum() or len(sid) > 32:
             return web.Response(status=400)
         hass = request.app[KEY_HASS]
-        watch = next(
-            (
-                e.runtime_data
-                for e in hass.config_entries.async_loaded_entries(DOMAIN)
-                if isinstance(getattr(e, "runtime_data", None), WatchEngine)
-            ),
-            None,
-        )
+        watch = _watch(hass)
         if watch is None:
             return web.Response(status=503, headers={"Retry-After": "5"})
         row = watch.find_sighting(sid, None)

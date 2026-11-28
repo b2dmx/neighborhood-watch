@@ -389,6 +389,71 @@ def is_cat_for_log(verdict: Verdict, rules: Mapping[str, AnimalRule]) -> bool:
     )
 
 
+ACTIVITY_GAP = timedelta(minutes=10)  # checks of one thing at one camera closer than this are one visit
+_PEOPLE = frozenset({"person", "people", "human"})
+_CARS = frozenset({"car", "vehicle", "truck"})
+
+
+def _seen_label(row: Mapping) -> str | None:
+    """What a sighting showed, in words; None for nothing worth listing."""
+    name = str(row.get("animal") or "").strip()
+    key = name.lower()
+    if key in _PEOPLE:
+        return "Person"
+    if key in _CARS:
+        return "Car"
+    if name == NOTHING:
+        reason = str(row.get("empty_reason") or "").lower()
+        # Once you've answered, only what you said counts, not what the detector saw.
+        found = [reason] if reason else [] if row.get("user") == "corrected" else list(row.get("seen") or [])
+        words = [w for k, w in (("person", "Person"), ("car", "Car"), ("vehicle", "Car")) if k in found]
+        return " and ".join(dict.fromkeys(words)) or None
+    if not name or key in NOT_ANIMALS:
+        return None
+    return name
+
+
+def activity(rows: Iterable[Mapping], since: datetime) -> list[dict]:
+    """Visits since then, newest first: what was seen, where, from the first to the last check
+    of it. Rows come oldest first. Old footage (scans) and answers of "not that" are left out."""
+    visits: list[dict] = []
+    open_: dict[tuple, dict] = {}
+    for row in rows:
+        try:
+            at = datetime.fromisoformat(str(row.get("time")))
+        except ValueError:
+            continue
+        label = _seen_label(row)
+        if at < since or label is None or row.get("scan") or row.get("wrong"):
+            continue
+        key = (label, row.get("camera"))
+        visit = open_.get(key)
+        if visit is None or at - visit["_end"] > ACTIVITY_GAP:
+            visit = open_[key] = {
+                "animal": label, "where": row.get("where", ""), "start": row["time"], "checks": 0,
+                "reviewed": 0, "unsure": 0, "sure": False, "rows": [],
+            }
+            visits.append(visit)
+        visit["_end"], visit["end"] = at, row["time"]
+        visit["checks"] += 1
+        visit["reviewed"] += row.get("user") in ("right", "corrected")
+        visit["unsure"] += row.get("user") == "unsure"
+        visit["sure"] = visit["sure"] or bool(row.get("counted") and row.get("confidence") != LOW)
+        visit["rows"].append(row)
+    for visit in visits:
+        del visit["_end"]
+        reviewed, unsure, sure = visit.pop("reviewed"), visit.pop("unsure"), visit.pop("sure")
+        visit["status"] = (
+            "reviewed" if reviewed == visit["checks"]
+            else "partly reviewed" if reviewed
+            else "not sure" if unsure
+            else "unreviewed" if sure
+            else "possible"
+        )
+    visits.sort(key=lambda v: v["end"], reverse=True)
+    return visits
+
+
 def recently_absent(last_seen: datetime | None, now: datetime, days: float) -> bool:
     """Not seen (counted) for `days`. An animal never seen is absent until both models
     confirm it once (give a known last-seen when adding it to carry history over)."""

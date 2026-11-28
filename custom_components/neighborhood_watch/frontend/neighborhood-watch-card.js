@@ -17,6 +17,7 @@ const SECTIONS = [
   { value: "wildlife", label: "Wildlife" },
   { value: "summary", label: "Last night" },
   { value: "recent", label: "Recent detections" },
+  { value: "activity", label: "Activity" },
   { value: "switches", label: "Critical alerts" },
   { value: "scan", label: "Scan a folder" },
 ];
@@ -367,6 +368,7 @@ class NeighborhoodWatchCard extends HTMLElement {
     if (scan && (show.has("scan") || (scanned && !this._sectionsSet))) side.push(this._scan(d.hub));
     const filled = side.filter(Boolean);
     if (filled.length) parts.push(`<div class="side">${filled.join("")}</div>`);
+    if (show.has("activity") && d.hub) parts.push(this._activityList(d));
 
     if (!this.shadowRoot) {
       this.attachShadow({ mode: "open" });
@@ -502,6 +504,10 @@ class NeighborhoodWatchCard extends HTMLElement {
     all("[data-more]").forEach((el) => {
       tappable(el);
       el.addEventListener("click", () => this._more(el.dataset.more));
+    });
+    one("[data-actmore]")?.addEventListener("click", () => {
+      this._actShown = (this._actShown || ACT_PAGE) + ACT_PAGE;
+      this._render(true);
     });
     one("[data-showall]")?.addEventListener("click", () => {
       this._all = true;
@@ -707,7 +713,7 @@ class NeighborhoodWatchCard extends HTMLElement {
     // Answered while the list is that long: keep only the newest few hundred.
     for (const old of this._answered) if (this._answered.size > 200) this._answered.delete(old);
     // A note being written stays as it is; otherwise the offer follows the latest correction.
-    if (!this._note?.open) this._note = this._noteFor(d, it, answer) || this._note;
+    if (!this._note?.open) this._note = this._noteFor(d, it || this._activityItem(sid), answer) || this._note;
     this._render(true);
     Promise.resolve(this._hass.callService(DOMAIN, "correct", { answer, sighting_id: sid })).catch((err) => {
       this._answered.delete(sid);
@@ -753,7 +759,9 @@ class NeighborhoodWatchCard extends HTMLElement {
   _loadFrames(images) {
     images.forEach((img) => {
       // "crop": cut to the animal the local detector found; the full frame otherwise.
-      const path = `/api/${DOMAIN}/frame/${img.dataset.frame}${img.dataset.crop ? "/crop" : ""}`;
+      // v: changes when a box is drawn, so the browser doesn't show the crop it kept.
+      const version = img.dataset.v ? `?v=${img.dataset.v}` : "";
+      const path = `/api/${DOMAIN}/frame/${img.dataset.frame}${img.dataset.crop ? "/crop" : ""}${version}`;
       // A frame that won't load shows its fallback picture or is marked broken, and isn't
       // asked for again on every redraw: only after a couple of minutes, since most failures
       // pass (Home Assistant still starting, the photo folder slow to answer).
@@ -838,7 +846,7 @@ class NeighborhoodWatchCard extends HTMLElement {
 
   _closeLightbox() {
     const from = this._zoom;
-    this._zoom = this._lb = this._marked = this._markBox = null;
+    this._zoom = this._lb = this._marked = this._markBox = this._lbType = null;
     this._marking = false;
     this._render(true);
     // Back to the picture it was opened from.
@@ -855,10 +863,18 @@ class NeighborhoodWatchCard extends HTMLElement {
     let ask = "";
     const d = this._devices();
     const sid = String(this._zoom);
-    const it = this._hidden.has(sid)
+    const waiting = this._hidden.has(sid)
       ? undefined
       : (this._state(d.hub?.keys.to_review)?.attributes?.items || []).find((x) => String(x.id) === sid);
-    if (marked || it) {
+    // Opened from Activity: it can be corrected there even when it isn't waiting in To review.
+    const it = waiting || (this._hidden.has(sid) ? undefined : this._activityItem(sid));
+    if (this._lbType === sid) {
+      ask = `<div class="lbask" role="group" aria-label="What was it?">
+          <input data-lb-typed list="nw-lbnames" placeholder="What was it?" aria-label="What was it?">
+          <datalist id="nw-lbnames">${["Nothing", ...this._reasons(d), ...this._names(d)].map((n) => `<option value="${esc(n)}">`).join("")}</datalist>
+          <button data-lb-typecancel>✕</button><button class="lbright" data-lb-typeok>✓ Save</button>
+        </div>`;
+    } else if (marked || it) {
       const names = ["Nothing", ...this._reasons(d), ...this._names(d)];
       ask = `<div class="lbask" role="group" aria-label="What was it?">
           ${marked ? `<button class="lbundo" data-lb-undo>Remove box</button>` : ""}
@@ -887,7 +903,7 @@ class NeighborhoodWatchCard extends HTMLElement {
   _wireLightbox() {
     const box = this.shadowRoot.querySelector(".lightbox");
     if (!box) return;
-    box.querySelector(".lbclose").focus();
+    (box.querySelector("[data-lb-typed]") || box.querySelector(".lbclose")).focus();
     // Tapping around the picture (or ✕) closes it; the picture itself zooms and moves.
     box.addEventListener("click", (ev) => {
       if (ev.target.closest(".lbmark")) {
@@ -905,9 +921,25 @@ class NeighborhoodWatchCard extends HTMLElement {
     let from = null; // where the box being drawn started
     // What was it? Answered right after the box: the same answers as in the list.
     const leave = () => {
-      this._zoom = this._lb = this._marked = this._markBox = null;
+      this._zoom = this._lb = this._marked = this._markBox = this._lbType = null;
       this._marking = false;
     };
+    const typed = box.querySelector("[data-lb-typed]");
+    const saveTyped = () => {
+      const sid = String(this._zoom);
+      const value = typed.value.trim();
+      if (!value) return typed.focus();
+      leave();
+      this._answer(sid, value);
+    };
+    box.querySelector("[data-lb-typeok]")?.addEventListener("click", saveTyped);
+    typed?.addEventListener("keydown", (ev) => ev.key === "Enter" && saveTyped());
+    if (typed) typed.value = this._lbText || ""; // kept across a redraw
+    typed?.addEventListener("input", () => (this._lbText = typed.value));
+    box.querySelector("[data-lb-typecancel]")?.addEventListener("click", () => {
+      this._lbType = null;
+      this._render(true);
+    });
     box.querySelector("[data-lb-right]")?.addEventListener("click", () => {
       const sid = String(this._zoom);
       leave();
@@ -922,6 +954,13 @@ class NeighborhoodWatchCard extends HTMLElement {
       const sid = String(this._zoom);
       const value = ev.target.value;
       if (!value) return;
+      const listed = (this._state(this._devices().hub?.keys.to_review)?.attributes?.items || []).some((x) => String(x.id) === sid);
+      if (value === TYPE_IT && !listed) {
+        this._lbType = sid; // not in To review: typed here, on the picture
+        this._lbText = "";
+        this._render(true);
+        return;
+      }
       leave();
       if (value === TYPE_IT) {
         // Not on the list: type it in the row of the list.
@@ -1069,7 +1108,10 @@ class NeighborhoodWatchCard extends HTMLElement {
         this._marked = sid;
         this._markBox = saved;
         this._render(true);
-        Promise.resolve(this._hass.callService(DOMAIN, "mark_animal", { sighting_id: sid, box: saved })).catch((err) => {
+        Promise.resolve(this._hass.callService(DOMAIN, "mark_animal", { sighting_id: sid, box: saved })).then(() => {
+          this._actStamp = null; // its small picture changed
+          this._render();
+        }).catch((err) => {
           if (this._marked === sid) this._marked = this._markBox = null;
           alert(`Box not saved: ${err.message || err}`);
           if (this._zoom === sid) this._render(true);
@@ -1089,13 +1131,13 @@ class NeighborhoodWatchCard extends HTMLElement {
     img.addEventListener("pointercancel", up);
     // Keyboard: + and - zoom, the arrows move, Tab stays on Close (nothing behind it is reachable).
     box.addEventListener("keydown", (ev) => {
-      if (ev.target.matches?.("select") && ev.key !== "Tab") return; // the list keeps its own keys
+      if (ev.target.matches?.("select, input") && ev.key !== "Tab") return; // the list and the box keep their own keys
       const r = img.getBoundingClientRect();
       const mid = [r.left + r.width / 2, r.top + r.height / 2];
       const move = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] }[ev.key];
       if (ev.key === "Tab") {
         // Tab goes between the two buttons (nothing behind the picture is reachable).
-        const buttons = [...box.querySelectorAll("button, select")];
+        const buttons = [...box.querySelectorAll("button, select, input")];
         buttons[(buttons.indexOf(this.shadowRoot.activeElement) + 1) % buttons.length].focus();
       }
       else if (ev.key === "+" || ev.key === "=") zoomAt(mid[0], mid[1], v.s * 1.5);
@@ -1156,7 +1198,7 @@ class NeighborhoodWatchCard extends HTMLElement {
             <button class="mini" data-answer="unsure" data-sid="${sid}" title="Not sure" aria-label="Not sure">?</button>
             ${it.animal === "No answer" ? "" : `<button class="mini" data-answer="right" data-sid="${sid}" title="Right" aria-label="Right">✓</button>`}`;
       return `<div class="rev">
-          <img class="thumb" data-frame="${sid}" data-crop="1" data-zoom="${sid}" alt="Sighting: ${esc(it.animal)} at ${esc(it.where)}" title="Tap to enlarge">
+          <img class="thumb" data-frame="${sid}" data-crop="1"${it.v ? ` data-v="${esc(it.v)}"` : ""} data-zoom="${sid}" alt="Sighting: ${esc(it.animal)} at ${esc(it.where)}" title="Tap to enlarge">
           <div class="revname"${it.disagree ? ` title="The AI said nothing is there, but the detector saw an animal. Which is it?"` : ""}><b>${esc(it.animal)}</b> <span class="muted">${it.disagree ? "· detector saw an animal" : esc(it.confidence)}${seenText(it)}</span></div>
           <div class="muted small">${esc(it.where)} · ${clock(it.time)} · <span data-ago="${esc(it.time)}">${ago(it.time)}</span></div>
           <div class="acts">${pick}</div>
@@ -1178,6 +1220,62 @@ class NeighborhoodWatchCard extends HTMLElement {
           <div class="revgrid">${items.map(rowHtml).join("")}</div>
         </div>`;
     return `<div class="section"><h2>To review · ${left}</h2><div class="revgrid">${rows.join("")}</div>${more}${suggest}</div>`;
+  }
+
+  // The list is asked for when something it shows may have changed: a check or an answer.
+  _loadActivity(d) {
+    const stamp = [d.hub?.keys.to_review, ...d.cameras.map((c) => c.keys.last_detection)]
+      .map((id) => this._state(id)?.last_updated)
+      .join("|");
+    if (stamp === this._actStamp) return;
+    this._actStamp = stamp;
+    const asked = (this._actAsked = (this._actAsked || 0) + 1);
+    Promise.resolve(this._hass.callWS({ type: `${DOMAIN}/activity` }))
+      .then((r) => ({ visits: r?.visits || [] }))
+      .catch((err) => ({ visits: this._activity?.visits || [], error: err.message || String(err) }))
+      .then((got) => {
+        if (asked !== this._actAsked) return; // a newer question is under way
+        this._activity = got;
+        this._render();
+      });
+  }
+
+  _activityItem(sid) {
+    for (const v of this._activity?.visits || []) {
+      const found = v.photos.find((p) => String(p.id) === String(sid));
+      if (found) return found;
+    }
+    return undefined;
+  }
+
+  _activityList(d) {
+    this._loadActivity(d);
+    const got = this._activity;
+    const head = `<div class="section"><h2>Activity · last 7 days</h2>`;
+    if (!got) return `${head}<div class="muted">Loading…</div></div>`;
+    const failed = got.error ? `<div class="muted" role="alert">Couldn't load: ${esc(got.error)}</div>` : "";
+    if (!got.visits.length) return `${head}${failed || `<div class="muted">Nothing seen in the last 7 days.</div>`}</div>`;
+    const shown = got.visits.slice(0, this._actShown || ACT_PAGE);
+    let day = "";
+    const rows = shown.map((v) => {
+      const name = dayName(v.end); // the order of the list, so a day is headed once
+      const title = name === day ? "" : `<h3 class="actday">${esc((day = name))}</h3>`;
+      const mins = Math.round((new Date(v.end) - new Date(v.start)) / 60e3);
+      const long = v.checks < 2 ? "seen once" : `about ${mins < 1 ? "a minute" : `${mins} min`}, ${v.checks} checks`;
+      const when = mins < 1 ? clock(v.start) : `${clock(v.start)} – ${clock(v.end)}`;
+      const pics = v.photos
+        .map((p) => `<img class="thumb" data-frame="${esc(p.id)}" data-crop="1"${p.v ? ` data-v="${esc(p.v)}"` : ""} data-zoom="${esc(p.id)}" alt="${esc(v.animal)} at ${esc(v.where)}, ${esc(clock(p.time))}" title="Tap to enlarge or correct">`)
+        .join("");
+      return `${title}<div class="act">
+          <div class="actinfo"><b>${esc(v.animal)}</b> <span class="muted">· ${esc(v.where)}</span>
+            <div class="muted small">${esc(when)} · ${esc(long)} · ${v.status === "reviewed" ? "✓ " : ""}${esc(v.status)}</div></div>
+          <div class="actpics">${pics || `<span class="muted small">No photo saved</span>`}</div>
+        </div>`;
+    });
+    const more = got.visits.length > shown.length
+      ? `<div class="muted">${got.visits.length - shown.length} earlier. <button class="chip" data-actmore>Show more</button></div>`
+      : "";
+    return `${head}${failed}${rows.join("")}${more}</div>`;
   }
 
   _scan(hub) {
@@ -1311,7 +1409,7 @@ class NeighborhoodWatchCard extends HTMLElement {
       const img = !hasPhoto
         ? `<div class="nophoto"><canvas class="sprite" width="48" height="48" data-sprite="${esc(JSON.stringify(sprite))}" role="img" aria-label="${esc(a.name)}"></canvas></div>`
         : cropId
-          ? `<img data-frame="${esc(cropId)}" data-crop="1" data-fallback="${esc(photo.attributes.entity_picture)}" alt="${esc(a.name)}">`
+          ? `<img data-frame="${esc(cropId)}" data-crop="1"${attrs.photo_v ? ` data-v="${esc(attrs.photo_v)}"` : ""} data-fallback="${esc(photo.attributes.entity_picture)}" alt="${esc(a.name)}">`
           : `<img src="${esc(photo.attributes.entity_picture)}" alt="${esc(a.name)}">`;
       const badges = [];
       const neverSeen = !seen || ["unknown", "unavailable"].includes(seen.state);
@@ -1401,6 +1499,12 @@ const seenText = (it) => {
   const words = ((it?.animal === "Nothing" && it.seen) || []).map((k) => ({ person: "person", vehicle: "car" })[k]).filter(Boolean);
   return words.length ? ` · ${words.join(" and ")} seen` : "";
 };
+const ACT_PAGE = 20; // visits shown at first in Activity, and added by Show more
+function dayName(iso) {
+  const d = new Date(iso);
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5);
+  return days === 0 ? "Today" : days === 1 ? "Yesterday" : d.toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" });
+}
 const UNDO_MS = 60e3; // how long the Undo bar is offered
 const TYPE_IT = "__type__"; // the "It was…" choice that opens a box to type an answer
 // How a sighting is listed in To review: a change means it's waiting again after an answer.
@@ -1500,6 +1604,12 @@ const STYLE = `
   .allpanel.noted2 { padding-bottom: 160px; }
   .note .acts.end { justify-content: flex-end; }
   .note select, .note textarea { font: inherit; padding: 6px; border-radius: 8px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: var(--primary-text-color); }
+  .actday { margin: 14px 0 2px; font-size: .95em; }
+  .act { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 0; border-top: 1px solid var(--divider-color); }
+  .actinfo { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+  .actpics { display: flex; gap: 4px; overflow-x: auto; max-width: 100%; min-height: 54px; align-items: center; }
+  .actpics .thumb { width: 72px; height: 54px; flex: none; border-radius: 8px; }
+  .lbask input { min-height: 40px; flex: 1; min-width: 160px; border-radius: 999px; padding: 0 16px; font: inherit; border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: var(--primary-text-color); }
   .revgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
   .rev { display: flex; flex-direction: column; gap: 3px; padding: 6px; border-radius: 14px; background: var(--secondary-background-color); min-width: 0; }
   .revname { font-size: .95em; overflow-wrap: anywhere; }

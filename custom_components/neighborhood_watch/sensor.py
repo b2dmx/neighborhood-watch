@@ -181,7 +181,7 @@ class LastDetection(WatchEntity, SensorEntity):
 
 class LastSeen(WatchEntity, SensorEntity):
     _attr_device_class = SensorDeviceClass.TIMESTAMP
-    _unrecorded_attributes = frozenset({"looks", "photo_id", "appearance"})
+    _unrecorded_attributes = frozenset({"looks", "photo_id", "photo_v", "appearance"})
     _attr_icon = "mdi:clock-outline"
 
     @property
@@ -197,7 +197,8 @@ class LastSeen(WatchEntity, SensorEntity):
             "base": a.base,
             "looks": f"{a.description} {a.tips}"[:600],
             # The sighting the photo came from: the card shows its crop (small and quick).
-            "photo_id": self.watch.photo_sighting(a),
+            "photo_id": (photo_id := self.watch.photo_sighting(a)),
+            "photo_v": self.watch.photo_version(self.watch.find_sighting(photo_id, None)) if photo_id else None,
             # How the card draws it (its pixel sprite), when set; the sprites are all cats.
             "appearance": (({"preset": a.sprite} if a.sprite else {}) | (a.appearance or {}) or None)
             if a.species.lower() == "cat"
@@ -271,6 +272,7 @@ class ToReview(WatchEntity, SensorEntity):
                     **{k: s.get(k) for k in ("id", "time", "where", "animal", "confidence")},
                     **({"disagree": True} if s.get("disagree") else {}),
                     **({"seen": s["seen"]} if s.get("seen") else {}),
+                    **({"v": v} if (v := self.watch.photo_version(s)) else {}),
                 }
                 for s in self._queue[:40]
             ],

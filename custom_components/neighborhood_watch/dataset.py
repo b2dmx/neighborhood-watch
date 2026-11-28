@@ -249,7 +249,10 @@ def read_crop(root: Path, day: str, sid: str) -> bytes | None:
                 overlapping = [b for b in found if _overlap(b, ai) > 0]
                 found = overlapping or [(*ai, 0)]
             x1, y1, x2, y2, _ = max(found, key=lambda b: b[4])
-            side = max(x2 - x1, y2 - y1) * 1.8
+            if meta.get("user_box"):  # you said exactly where it is: close in on that
+                side = max(y2 - y1, (x2 - x1) * 3 / 4) * 1.2
+            else:
+                side = max(x2 - x1, y2 - y1) * 1.8
             side = max(side, min(img.width, img.height) * 0.25)
             cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
             w, h = min(side * 4 / 3, img.width), min(side, img.height)

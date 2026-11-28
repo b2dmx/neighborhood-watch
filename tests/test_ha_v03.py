@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import time
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -1533,3 +1533,64 @@ async def test_reviewing_a_confirmed_sighting_takes_the_confirmation_back(hass, 
     await hass.services.async_call(DOMAIN, "undo_last_answer", {}, blocking=True, return_response=True)
     await hass.async_block_till_done()
     assert state(hass, "sensor.luna_last_confirmed").state != "unknown"
+
+
+async def test_a_drawn_box_gives_the_crop_a_new_address_and_closes_in(hass, watch, hass_client_no_auth, hass_ws_client):
+    watch["ai"].say(FIRST, "Milo|high|uniform|black|")
+    watch["ai"].say(SECOND, "Milo|high|uniform|black|")
+    await trigger(hass, "yard")
+    sid = watch["entry"].runtime_data.sightings()[-1]["id"]
+    assert "photo_v" in state(hass, "sensor.milo_last_seen").attributes
+    assert state(hass, "sensor.milo_last_seen").attributes["photo_v"] is None
+    await hass.services.async_call(DOMAIN, "mark_animal", {"sighting_id": sid, "box": [0.1, 0.5, 0.4, 0.9]}, blocking=True)
+    await hass.async_block_till_done()
+    version = state(hass, "sensor.milo_last_seen").attributes["photo_v"]
+    assert version and state(hass, "sensor.milo_last_seen").attributes["photo_id"] == sid
+    assert await async_setup_component(hass, "auth", {})
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 1, "type": "auth/sign_path", "path": f"/api/neighborhood_watch/frame/{sid}/crop?v={version}"})
+    answer = await ws.receive_json()
+    assert answer.get("success"), answer
+    signed = answer["result"]["path"]
+    response = await (await hass_client_no_auth()).get(signed)
+    assert response.status == 200
+
+
+async def test_the_activity_list_groups_checks_into_visits(hass, watch, freezer, hass_ws_client):
+    engine = watch["entry"].runtime_data
+    for minutes in (0, 4, 40):
+        freezer.move_to(NIGHT + timedelta(minutes=minutes))
+        watch["ai"].say(FIRST, "Milo|high|uniform|black|")
+        watch["ai"].say(SECOND, "Milo|high|uniform|black|")
+        await trigger(hass, "yard")
+    freezer.move_to(NIGHT)  # the test's sign-in token is still good then
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 1, "type": "neighborhood_watch/activity"})
+    visits = (await ws.receive_json())["result"]["visits"]
+    assert [(v["animal"], v["checks"], v["status"]) for v in visits] == [("Milo", 1, "unreviewed"), ("Milo", 2, "unreviewed")]
+    first = visits[1]
+    assert first["start"] < first["end"] and len(first["photos"]) == 2 and first["where"]
+    # One photo answered as something else: it leaves that visit for its own.
+    sid = first["photos"][1]["id"]
+    await engine.async_correct(sid, None, "Raccoon")
+    now = engine.activity()
+    assert sorted((v["animal"], v["checks"], v["status"]) for v in now) == [
+        ("Milo", 1, "unreviewed"), ("Milo", 1, "unreviewed"), ("Raccoon", 1, "reviewed")]
+
+
+def test_activity_lists_people_and_cars_but_not_empty_checks_or_rejected_names():
+    from custom_components.neighborhood_watch import logic
+
+    def row(minute, animal, **more):
+        return {"time": f"2026-01-02T22:{minute:02d}:00+00:00", "camera": "yard", "where": "Yard",
+                "animal": animal, "confidence": "high", "counted": True, **more}
+
+    rows = [
+        row(0, "Nothing"), row(1, "Nothing", seen=["person"]), row(2, "Nothing", empty_reason="Car", user="corrected"),
+        row(3, "Milo", wrong=True), row(4, "Bug"), row(5, "Milo", scan="x"), row(6, "No answer"),
+        row(7, "Luna", confidence="low", counted=False),
+        row(8, "Nothing", seen=["person"], user="corrected"),  # you said nothing was there
+    ]
+    found = logic.activity(rows, datetime.fromisoformat("2026-01-01T00:00:00+00:00"))
+    assert [(v["animal"], v["status"]) for v in found] == [("Luna", "possible"), ("Car", "reviewed"), ("Person", "unreviewed")]
+    assert logic.activity(rows, datetime.fromisoformat("2026-01-03T00:00:00+00:00")) == []

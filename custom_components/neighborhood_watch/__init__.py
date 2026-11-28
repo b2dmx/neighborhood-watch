@@ -11,6 +11,7 @@ try:  # Home Assistant 2026.10 replaced voluptuous with probatio (same API).
 except ImportError:  # pragma: no cover - older Home Assistant
     import voluptuous as vol
 
+from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
@@ -37,6 +38,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
     await _register_card(hass)
     await async_register_panel(hass, str((await async_get_integration(hass, DOMAIN)).version))
+    from .views import ws_activity  # noqa: PLC0415
+
+    websocket_api.async_register_command(hass, ws_activity)
     if getattr(hass, "http", None) is not None:
         from .views import FrameView  # noqa: PLC0415
 

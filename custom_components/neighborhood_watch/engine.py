@@ -923,6 +923,27 @@ class WatchEngine:
         i = bisect_left(rows, at, key=_row_time)  # each check has its own snapshot time
         return rows[i].get("id") if i < len(rows) and rows[i].get("time") == at else None
 
+    def activity(self, days: int = 7, limit: int = 400) -> list[dict[str, Any]]:
+        """The card's Activity list: visits of the last days, each with its photos."""
+        visits = logic.activity(self.sightings(), dt_util.utcnow() - timedelta(days=days))[:limit]
+        for visit in visits:
+            rows = visit.pop("rows")
+            visit["photos"] = [
+                {
+                    "id": r["id"], "time": r["time"], "animal": r.get("animal"), "where": r.get("where", ""),
+                    **({"v": v} if (v := self.photo_version(r)) else {}),
+                }
+                for r in rows[-12:]
+                if r.get("day") and r.get("id")
+            ]
+        return visits
+
+    def photo_version(self, row: dict[str, Any] | None) -> int | None:
+        """Changes when the box drawn on a sighting's photo does, so its crop is loaded anew."""
+        if not row:
+            return None
+        return row.get("box_at") or (1 if row.get("box") else None)
+
     def is_absent(self, animal: AnimalConfig, now: datetime | None = None) -> bool:
         if animal.priority:
             return False
@@ -2105,6 +2126,7 @@ class WatchEngine:
         if not saved:
             return {"marked": None}
         row["box"] = bool(box)
+        row["box_at"] = int(time.time() * 1000)  # a new picture address: browsers keep the old one
         self._save()
         self._notify()
         return {"marked": row["id"], "box": box}
