@@ -13,6 +13,7 @@ GET  /train   ->  training status and the last round's results
 POST /train/stop     ->  stops the round that is running (it is recorded as stopped, never promoted)
 POST /train/undo     ->  serves the model from before the last promoted round again
 GET  /train/history  ->  every round's results (without the photo id lists)
+POST /groups  ->  looks for repeat visitors among unknown animals (groups.py); GET /groups -> the result
 GET  /settings       ->  the detector and training settings; POST /settings {...} changes some of them
 GET  /               ->  a web page with all of the above
 
@@ -229,6 +230,65 @@ _train_stopping = False  # Stop training was pressed; cleared once the process i
 
 def training_running() -> bool:
     return _train_proc is not None and _train_proc.poll() is None
+
+
+# Repeat visitors (groups.py): on request only, in its own process.
+_groups_proc: subprocess.Popen | None = None
+_groups_lock = threading.Lock()
+
+
+def groups_running() -> bool:
+    return _groups_proc is not None and _groups_proc.poll() is None
+
+
+def start_groups() -> bool:
+    """False while one is running, or a training round (they'd fight over memory)."""
+    global _groups_proc  # noqa: PLW0603
+    with _groups_lock:
+        if groups_running() or training_running():
+            return False
+        _groups_proc = subprocess.Popen(  # noqa: S603
+            [sys.executable, str(Path(__file__).with_name("groups.py"))],
+            cwd=WORK,
+            env={**os.environ, "NW_DATASET": str(DATASET), "NW_WORK": str(WORK)},
+            stdin=subprocess.DEVNULL,
+            preexec_fn=(lambda: os.nice(10)) if hasattr(os, "nice") else None,  # noqa: PLW1509
+        )
+    return True
+
+
+async def groups_get(_request: web.Request) -> web.Response:
+    import groups  # noqa: PLC0415
+
+    try:
+        result = json.loads((WORK / "groups" / "result.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        result = None
+    if result and result.get("groups"):
+        # A group whose photos were named since (here or in Home Assistant) is done with.
+        rows = await asyncio.get_running_loop().run_in_executor(None, PHOTOS.rows)
+        now = {r["id"]: r["name"] for r in rows}
+        waiting = {i["id"] for i in INBOX.pending() if i.get("answer")}
+        result["groups"] = [
+            g for g in result["groups"]
+            if all(p["id"] not in waiting and now.get(p["id"]) == g["kind"] for p in g["photos"])
+        ]
+    return web.json_response(
+        {
+            "running": groups_running(),
+            "model_ready": groups.model_path(WORK).is_file(),
+            "model_mb": groups.MODEL_MB,
+            "result": result,
+        }
+    )
+
+
+async def groups_start(_request: web.Request) -> web.Response:
+    if not DATASET.is_dir():
+        return web.json_response({"error": f"no dataset folder at {DATASET}"}, status=400)
+    if not start_groups():
+        return web.json_response({"error": "busy: it is already looking, or a training round is running"}, status=409)
+    return web.json_response({"started": True})
 
 
 def _train_env(conf: dict) -> dict:
@@ -556,6 +616,7 @@ def _restart_on_new_code() -> None:
             stamp() != started
             and not any(s.state in ("queued", "running") for s in SCANS.values())
             and not training_running()
+            and not groups_running()
         ):
             print("New code found; restarting", flush=True)
             os._exit(0)
@@ -705,6 +766,7 @@ async def photos_names(_request: web.Request) -> web.Response:
     names = await loop.run_in_executor(None, PHOTOS.names)
     known = {n["name"].lower() for n in names}
     choices = [n["name"] for n in names] + [m for m in _det.info.get("names", []) if m.lower() not in known and m != "animal"]
+    choices += [u for u in photos.UNKNOWN_CHOICES if u.lower() not in {c.lower() for c in choices}]
     return web.json_response({"names": names, "choices": choices, "reasons": list(photos.EMPTY_REASONS)})
 
 
@@ -914,6 +976,8 @@ def make_app() -> web.Application:
             web.post("/marks", marks_add),
             web.get("/inbox", inbox_get),
             web.post("/inbox/ack", inbox_ack),
+            web.get("/groups", groups_get),
+            web.post("/groups", groups_start),
             web.get("/settings", settings_get),
             web.post("/settings", settings_set),
             web.get("/", ui_page),

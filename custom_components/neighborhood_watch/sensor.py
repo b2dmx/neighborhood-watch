@@ -11,7 +11,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from . import WatchConfigEntry
-from .const import EMPTY_REASONS
+from .const import EMPTY_REASONS, UNKNOWN_CHOICES
 from .engine import WatchEngine, _dt
 from .entity import WatchEntity
 
@@ -280,7 +280,9 @@ class ToReview(WatchEntity, SensorEntity):
             # What a sighting can be corrected to: your animals, then every wildlife kind.
             "reasons": list(EMPTY_REASONS),
             "choices": list(
-                dict.fromkeys([*(a.name for a in self.watch.animals.values()), *self.watch.wildlife])
+                dict.fromkeys(
+                    [*(a.name for a in self.watch.animals.values()), *self.watch.wildlife, *UNKNOWN_CHOICES]
+                )
             ),
         }
 

@@ -349,6 +349,7 @@ class NeighborhoodWatchCard extends HTMLElement {
     const show =new Set(this._config.sections || []);
     const d = this._devices();
     const parts = [];
+    this._undoHtml = ""; // set by To review, shown over the page
     if (show.has("review") && d.hub?.keys.to_review) parts.push(this._review(d));
     const unknownSeen = Object.keys(this._state(d.hub?.keys.wildlife)?.attributes?.unknown || {}).length;
     if (show.has("animals") && (d.animals.length || unknownSeen)) parts.push(this._animals(d.animals, d.hub));
@@ -456,8 +457,9 @@ class NeighborhoodWatchCard extends HTMLElement {
       host.innerHTML = this._allHtml || "";
       if (this._allHtml) changed.push(host);
     }
-    // The note offer floats over the page (and over the full-screen list): nothing under it moves.
-    const note = this._noteBox();
+    // Undo and the note offer float over the page (and the full-screen list): nothing under them moves.
+    const bars = this._undoHtml + this._noteBox();
+    const note = bars && `<div class="floats">${bars}</div>`;
     if (note !== this._noteHtml) {
       this._noteHtml = note;
       const host = sr.querySelector(".notehost");
@@ -465,6 +467,7 @@ class NeighborhoodWatchCard extends HTMLElement {
       changed.push(host);
     }
     sr.querySelector(".allpanel")?.classList.toggle("noted", !!note);
+    sr.querySelector(".allpanel")?.classList.toggle("noted2", !!(this._undoHtml && this._noteBox()));
     for (const holder of changed) holder._stop = NWSprites.mountSprites(holder);
     this._stopSprites = () => inner.querySelectorAll(".part").forEach((holder) => holder._stop?.());
     // Everything below wires up only what was just (re)built.
@@ -533,9 +536,14 @@ class NeighborhoodWatchCard extends HTMLElement {
           .catch((err) => alert(`Not undone: ${err.message || err}`))
           .finally(() => {
             this._parts = null; // everything again: the button was turned off by hand
+            this._noteHtml = null;
             this._render(true);
           });
       });
+    one("[data-undo-close]")?.addEventListener("click", () => {
+      this._undoDismissed = this._undoAt;
+      this._render(true);
+    });
     all("[data-answer]").forEach((el) =>
       el.addEventListener("click", () => {
         el.disabled = true;
@@ -1113,18 +1121,23 @@ class NeighborhoodWatchCard extends HTMLElement {
       if (!now || listedAs(now) !== was) this._hidden.delete(id);
     }
     const items = listed.filter((it) => !this._hidden.has(String(it.id)));
-    // The last answer (from here or a phone) can be taken back for an hour.
+    // The last answer (from here or a phone) is offered back for a minute.
     const la = s?.attributes?.last_answer;
     const said = { right: "Right", unsure: "Not sure", other: "Other", wrong: "Wrong" };
-    const undo =
-      la && Date.now() - new Date(la.at).getTime() < 3600e3
-        ? `<div class="undo muted">Last answer: ${esc(la.where || "")} · ${esc(said[String(la.answer).toLowerCase()] || la.answer)}` +
-          ` <button class="chip" data-undo aria-label="Undo the last answer">Undo</button></div>`
-        : "";
-    // Nothing to review: no section at all (unless an undo is still offered).
-    if (!items.length) this._all = false;
-    if (!items.length)
-      return undo ? `<div class="section"><h2>To review</h2>${undo}</div>` : "";
+    const left_ms = la ? UNDO_MS - (Date.now() - new Date(la.at).getTime()) : 0;
+    clearTimeout(this._undoTimer);
+    if (left_ms > 0 && this._undoDismissed !== la.at) {
+      this._undoAt = la.at;
+      this._undoHtml =
+        `<div class="note slim undo" role="status"><span>Last answer: ${esc(la.where || "")} · ${esc(said[String(la.answer).toLowerCase()] || la.answer)}</span>` +
+        `<button class="mini" data-undo-close title="Close" aria-label="Close">✕</button><button class="chip" data-undo aria-label="Undo the last answer">Undo</button></div>`;
+      this._undoTimer = setTimeout(() => this._render(true), left_ms + 50);
+    }
+    // Nothing to review: no section at all.
+    if (!items.length) {
+      this._all = false;
+      return "";
+    }
     const limit = this._config.review_limit || 6;
     const names = ["Nothing", ...this._reasons(d), ...this._names(d)];
     const options =
@@ -1164,7 +1177,7 @@ class NeighborhoodWatchCard extends HTMLElement {
           <div class="allhead"><h2>To review · ${left}</h2><button class="allclose" data-allclose title="Close" aria-label="Close">✕</button></div>
           <div class="revgrid">${items.map(rowHtml).join("")}</div>
         </div>`;
-    return `<div class="section"><h2>To review · ${left}</h2>${undo}<div class="revgrid">${rows.join("")}</div>${more}${suggest}</div>`;
+    return `<div class="section"><h2>To review · ${left}</h2><div class="revgrid">${rows.join("")}</div>${more}${suggest}</div>`;
   }
 
   _scan(hub) {
@@ -1388,6 +1401,7 @@ const seenText = (it) => {
   const words = ((it?.animal === "Nothing" && it.seen) || []).map((k) => ({ person: "person", vehicle: "car" })[k]).filter(Boolean);
   return words.length ? ` · ${words.join(" and ")} seen` : "";
 };
+const UNDO_MS = 60e3; // how long the Undo bar is offered
 const TYPE_IT = "__type__"; // the "It was…" choice that opens a box to type an answer
 // How a sighting is listed in To review: a change means it's waiting again after an answer.
 const listedAs = (it) => `${it.animal}|${it.confidence}`;
@@ -1478,14 +1492,15 @@ const STYLE = `
   .mini { font: inherit; width: 36px; height: 36px; flex: none; border-radius: 50%; border: 1px solid var(--divider-color); background: transparent; color: var(--primary-text-color); cursor: pointer; }
   .mini:disabled { opacity: .4; }
   .empty { color: var(--secondary-text-color); }
-  .note { position: fixed; z-index: 9; bottom: 16px; left: 50%; transform: translateX(-50%); width: min(440px, calc(100vw - 24px)); box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; padding: 12px; border-radius: 16px; background: var(--card-background-color); color: var(--primary-text-color); border: 1px solid var(--divider-color); box-shadow: 0 4px 16px rgba(0, 0, 0, .35); }
+  .floats { position: fixed; z-index: 9; bottom: 16px; left: 50%; transform: translateX(-50%); width: min(440px, calc(100vw - 24px)); display: flex; flex-direction: column; gap: 8px; }
+  .note { box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; padding: 12px; border-radius: 16px; background: var(--card-background-color); color: var(--primary-text-color); border: 1px solid var(--divider-color); box-shadow: 0 4px 16px rgba(0, 0, 0, .35); }
   .note.slim { flex-direction: row; align-items: center; gap: 10px; padding: 8px 10px 8px 16px; }
   .note.slim span { flex: 1; font-size: .9em; }
   .allpanel.noted { padding-bottom: 96px; }
+  .allpanel.noted2 { padding-bottom: 160px; }
   .note .acts.end { justify-content: flex-end; }
   .note select, .note textarea { font: inherit; padding: 6px; border-radius: 8px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: var(--primary-text-color); }
   .revgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
-  .undo { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 2px 0 8px; }
   .rev { display: flex; flex-direction: column; gap: 3px; padding: 6px; border-radius: 14px; background: var(--secondary-background-color); min-width: 0; }
   .revname { font-size: .95em; overflow-wrap: anywhere; }
   .small { font-size: .8em; }

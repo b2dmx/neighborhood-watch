@@ -127,6 +127,11 @@ class Sample:
     others: list = field(default_factory=list)  # people and vehicles: [x1, y1, x2, y2, kind]
 
     @property
+    def unknown(self) -> bool:
+        """"Unknown Cat": maybe several different animals. Kept together, never trained on."""
+        return self.animal and self.name.lower().startswith("unknown ")
+
+    @property
     def answered_kind(self) -> str | None:
         """"person" or "vehicle" when you answered that is what the photo shows."""
         if self.animal or self.trust != "confirmed":
@@ -423,7 +428,7 @@ def pick_names(samples: list[Sample]) -> list[str]:
     then "animal" for everything else."""
     counts: dict[str, int] = {}
     for s in samples:
-        if s.animal and s.trust == "confirmed" and s.boxes and s.name.lower() != GENERIC:
+        if s.animal and s.trust == "confirmed" and s.boxes and s.name.lower() != GENERIC and not s.unknown:
             counts[s.name] = counts.get(s.name, 0) + 1
     return [n for n, c in sorted(counts.items(), key=lambda kv: -kv[1]) if c >= MIN_PER_NAME] + [GENERIC]
 
@@ -833,7 +838,10 @@ def run(args: argparse.Namespace) -> int:
         names = pick_names(samples) + kinds
         entry["names"] = names
         train, evals = split(samples)
-        train = [s for s in train if not unfound(s, names) and (not s.animal or class_of(s, names) is not None)]
+        train = [
+            s for s in train
+            if not s.unknown and not unfound(s, names) and (not s.animal or class_of(s, names) is not None)
+        ]
         boxed = [s for s in train if s.animal]
         unboxed = [s for s in evals if s.animal and s.trust == "confirmed" and not s.boxes]
         entry["samples"] = {

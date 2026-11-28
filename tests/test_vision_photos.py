@@ -9,7 +9,7 @@ from pathlib import Path
 from PIL import Image
 import pytest
 
-from custom_components.neighborhood_watch.const import EMPTY_REASONS
+from custom_components.neighborhood_watch.const import EMPTY_REASONS, UNKNOWN_CHOICES
 
 _spec = importlib.util.spec_from_file_location("nw_photos", Path(__file__).parent.parent / "vision" / "photos.py")
 photos = importlib.util.module_from_spec(_spec)
@@ -24,6 +24,7 @@ def _photo(root: Path, day: str, sid: str, **meta) -> None:
 
 def test_the_reasons_match_home_assistants():
     assert photos.EMPTY_REASONS == EMPTY_REASONS
+    assert photos.UNKNOWN_CHOICES == UNKNOWN_CHOICES
 
 
 def test_names_count_answered_photos_and_boxes(tmp_path):

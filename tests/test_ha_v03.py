@@ -471,6 +471,7 @@ async def test_review_queue_and_unsure(hass, watch, freezer):
     # "It was…" offers your animals and every wildlife kind, not only ones seen so far.
     choices = queue.attributes["choices"]
     assert {"Milo", "Raccoon", "Fox", "Deer"} <= set(choices)
+    assert {"Unknown Cat", "Unknown Dog", "Unknown Animal"} <= set(choices)
     assert len(choices) == len(set(choices))
     await hass.services.async_call(DOMAIN, "correct", {"answer": "unsure", "sighting_id": items[0]["id"]}, blocking=True, return_response=True)
     await hass.services.async_call(DOMAIN, "correct", {"answer": "right", "sighting_id": items[1]["id"]}, blocking=True, return_response=True)
@@ -1494,3 +1495,41 @@ async def test_the_ai_still_looks_without_that_proof_or_with_an_animal(
     await _with_people_detector(hass, watch, aioclient_mock, person, animal, clear)
     await trigger(hass, "yard")
     assert watch["ai"].calls[:1] == [FIRST]
+
+
+async def test_a_correction_leaves_no_trace_of_the_first_name_and_undo_brings_it_back(hass, watch):
+    before = state(hass, "sensor.milo_last_seen").state
+    watch["ai"].say(FIRST, "Milo|high|uniform|black|")
+    watch["ai"].say(SECOND, "Milo|high|uniform|black|")
+    await trigger(hass, "yard")
+    engine = watch["entry"].runtime_data
+    engine.build_summary()
+    sid = engine.sightings()[-1]["id"]
+    assert "Milo" in engine.data["summary"]["text"]
+    await hass.services.async_call(DOMAIN, "correct", {"sighting_id": sid, "answer": "Raccoon"}, blocking=True)
+    await hass.async_block_till_done()
+    cam = engine.camera_state("yard")
+    assert cam["last"]["animal"] == engine.data["last_sighting"]["animal"] == "Raccoon"
+    assert "milo" not in str([cam, engine.data["last_sighting"], engine.data["summary"]]).lower()
+    assert state(hass, "sensor.milo_last_seen").state == before
+    assert engine.animal_state(engine.animal_by_name("Milo")).get("on_camera_until") is None
+    await hass.services.async_call(DOMAIN, "undo_last_answer", {}, blocking=True, return_response=True)
+    await hass.async_block_till_done()
+    assert cam["last"]["animal"] == "Milo" and "Milo" in engine.data["summary"]["text"]
+
+
+@pytest.mark.parametrize("answer", ["unsure", "Milo"])
+async def test_reviewing_a_confirmed_sighting_takes_the_confirmation_back(hass, watch, answer):
+    watch["ai"].say(FIRST, "Luna|high|blotchy|white|")
+    watch["ai"].say(SECOND, "Luna|high|blotchy|white|")
+    await trigger(hass, "yard")
+    assert state(hass, "binary_sensor.luna_confirmed_on_camera").state == "on"
+    sid = watch["entry"].runtime_data.sightings()[-1]["id"]
+    await hass.services.async_call(DOMAIN, "correct", {"sighting_id": sid, "answer": answer}, blocking=True)
+    await hass.async_block_till_done()
+    assert state(hass, "binary_sensor.luna_confirmed_on_camera").state == "off"
+    assert state(hass, "binary_sensor.luna_confirmed_today").state == "off"
+    assert state(hass, "sensor.luna_last_confirmed").state == "unknown"
+    await hass.services.async_call(DOMAIN, "undo_last_answer", {}, blocking=True, return_response=True)
+    await hass.async_block_till_done()
+    assert state(hass, "sensor.luna_last_confirmed").state != "unknown"

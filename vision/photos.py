@@ -21,6 +21,7 @@ from PIL import Image
 # What a photo with no animal can show (the same list as the Home Assistant side, const.py
 # EMPTY_REASONS: a test keeps the two equal).
 EMPTY_REASONS = ("Person", "Car", "Leaves or wind", "Bug or spider", "Light or shadow")
+UNKNOWN_CHOICES = ("Unknown Cat", "Unknown Dog", "Unknown Animal")  # as in Home Assistant
 NOT_ANIMAL = {"nothing", "none", "no answer", "unsure"} | {r.lower() for r in EMPTY_REASONS}
 CONFIRMED = {"right", "corrected", "vision"}  # who labelled it: a person
 _SAFE = re.compile(r"^[A-Za-z0-9._-]+$")

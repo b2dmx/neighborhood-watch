@@ -185,3 +185,13 @@ def test_a_nothing_the_model_decided_itself_is_not_proof_of_an_empty_photo(tmp_p
     assert s.empty_ok
     s.meta["named_by"] = "local"
     assert not s.empty_ok
+
+
+def test_unknown_animals_are_never_a_name_and_never_trained_on(tmp_path):
+    unknown = [_sample(tmp_path, f"u{i}", True) for i in range(train.MIN_PER_NAME)]
+    for s in unknown:
+        s.name, s.boxes, s.main = "Unknown Cat", [[10, 10, 90, 90, 0.9]], 0
+    named = _sample(tmp_path, "c", True)
+    named.boxes = [[10, 10, 90, 90, 0.9]]
+    assert all(s.unknown for s in unknown) and not named.unknown
+    assert train.pick_names([*unknown, named]) == ["animal"]

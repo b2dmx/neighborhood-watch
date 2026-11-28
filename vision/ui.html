@@ -112,6 +112,14 @@
   .ph .cap { display: flex; justify-content: space-between; gap: 6px; padding: 6px 10px; font-size: 13px; }
   .ph .cap b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ph .cap span { color: var(--muted); white-space: nowrap; }
+  .need-of { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px 0; border-top: 1px solid var(--line); }
+  .need-of > div { flex: 1 1 240px; }
+  .need-of .ok { color: var(--good); }
+  .group-of { margin-top: 18px; }
+  .group-of .photo-grid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
+  .group-of .ph.off img { opacity: .3; }
+  .group-of .row { margin-top: 8px; justify-content: flex-end; }
+  .group-of input[type=text] { flex: 1; min-width: 0; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 4px; padding: 0 12px; min-height: 48px; }
   .ph .cap .ok { color: var(--good); } .ph .cap .need { color: var(--warn); }
   .modal { position: fixed; inset: 0; z-index: 10; background: var(--bg); display: flex; flex-direction: column; gap: 10px; padding: 12px 16px; overflow-y: auto; }
   .mhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -157,6 +165,12 @@
     <div class="error" id="train-error" hidden></div>
   </section>
 
+  <section class="card" id="needs-card" hidden>
+    <h2>What each animal needs</h2>
+    <div class="hint" style="margin: -6px 0 6px">A trusted name is used without asking the AI (priority and missing animals still ask it). Trust needs a name to be right at least 95% of the time on test photos, at least 15 times. A trusted name is still being learned.</div>
+    <div id="needs"></div>
+  </section>
+
   <section class="card" id="photos-card">
     <h2>Photos</h2>
     <div class="hint" style="margin: -6px 0 6px">Draw a box around what is there and say what it is. A box you draw is what the detector learns from first. Boxes and names go to Home Assistant, which applies them like an answer in its own card (within a minute).</div>
@@ -167,6 +181,17 @@
     <div class="photo-grid" id="ph-grid"></div>
     <div class="row"><button class="quiet" id="ph-more" hidden>Show more</button><span class="hint" id="ph-count"></span></div>
     <div class="error" id="ph-error" hidden></div>
+  </section>
+
+  <section class="card">
+    <div class="row" style="justify-content: space-between">
+      <h2 style="margin: 0">Repeat visitors</h2>
+      <button id="g-run" disabled>Look for repeat visitors</button>
+    </div>
+    <div class="hint" style="margin-top: 10px">Groups unknown animals that look like the same one, so you can give it a name. It first checks itself on the animals you have already named. People are never grouped.</div>
+    <div class="hint" id="g-state"></div>
+    <div id="g-list"></div>
+    <div class="error" id="g-error" hidden></div>
   </section>
 
   <section class="card">
@@ -338,6 +363,8 @@ async function refresh() {
     $("undo").disabled = busy;
     if (![$("min_new"), $("min_first")].includes(document.activeElement)) showSettings(t.settings);  // don't undo typing
     $("history").innerHTML = historyRows(rounds, "empty");
+    served = { model: h.model, rounds: rounds || [] };
+    showNeeds();
   } catch (err) {
     chip("Can't reach the service", "bad");
   }
@@ -406,13 +433,14 @@ $("undo").addEventListener("click", () => {
 
 // ---- Photos: browse, draw a box, give a name ----------------------------------------------
 const TYPE_IT = "__type__";
+const isUnknown = (n) => /^unknown /i.test(n || "");  // pooled, never trained on
 const ph = { items: [], total: 0, names: [], choices: [], reasons: [], i: -1, drawn: null, from: null };
 const photoUrl = (it, small) => `photo/${encodeURIComponent(it.day)}/${encodeURIComponent(it.id)}${small ? "?small=1" : ""}`;
 const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 function tile(it, i) {
   const w = it.waiting;
-  const state = w ? `<span>Sent</span>` : it.box ? `<span class="ok">Boxed</span>` : it.animal && it.answered ? `<span class="need">No box</span>` : "";
+  const state = w ? `<span>Sent</span>` : it.box ? `<span class="ok">Boxed</span>` : it.animal && it.answered && !isUnknown(it.name) ? `<span class="need">No box</span>` : "";
   const name = w?.answer || it.name || "No answer";
   return `<button class="ph" data-i="${i}" aria-label="${esc(name)}, open photo"><img loading="lazy" alt="" src="${photoUrl(it, true)}">` +
     `<div class="cap"><b>${esc(name)}</b>${state}</div></button>`;
@@ -422,9 +450,10 @@ async function loadNames() {
   try {
     const d = await api("photos/names");
     Object.assign(ph, { names: d.names, choices: d.choices, reasons: d.reasons });
+    showNeeds();
     const keep = $("ph-name").value;
     $("ph-name").innerHTML = `<option value="">All photos</option><option value="(unanswered)">Not answered yet</option>` +
-      d.names.map((n) => `<option value="${esc(n.name)}">${esc(n.name)} · ${n.answered}${n.answered > n.boxed ? ` (${n.answered - n.boxed} need a box)` : ""}</option>`).join("");
+      d.names.map((n) => `<option value="${esc(n.name)}">${esc(n.name)} · ${n.answered}${n.answered > n.boxed && !isUnknown(n.name) ? ` (${n.answered - n.boxed} need a box)` : ""}</option>`).join("");
     $("ph-name").value = keep;
   } catch (err) { /* the list below says it */ }
 }
@@ -614,6 +643,127 @@ $("m-clear").addEventListener("click", async () => {
 });
 
 loadNames().then(() => loadPhotos(false));
+
+// ---- What each animal needs before its name is trusted ------------------------------------
+const OWN_NAME = 12;  // answered photos before a name is a class of its own (train.py)
+let served = null, needsShown = "";
+
+function needOf(n, score) {
+  if (score?.sure_from !== undefined)
+    return { ok: true, text: `Trusted: right ${score.sure_right} times at or above a score of ${score.sure_from}. Over all its test photos: ${score.right} of ${score.photos}.` };
+  if (!score) {
+    const more = OWN_NAME - n.answered;
+    return { text: more > 0 ? `Not learned by name yet: needs ${more} more answered photo${more > 1 ? "s" : ""}.` : "Enough answered photos: it can get a name of its own at the next training round." };
+  }
+  const more = score.photos < 16 ? " It has few test photos so far: keep answering new sightings." : "";
+  return { text: `Not trusted yet: named right in ${score.right} of ${score.photos} test photos.${more}` };
+}
+
+function showNeeds() {
+  if (!served) return;
+  const round = [...served.rounds].reverse().find((r) => r.after?.model === served.model);
+  const scores = round?.after?.names || {};
+  const rows = ph.names.filter((n) => !isUnknown(n.name))
+    .map((n) => ({ ...n, ...needOf(n, scores[n.name]), nobox: n.answered - n.boxed }))
+    .sort((a, b) => Boolean(a.ok) - Boolean(b.ok) || b.answered - a.answered);
+  const html = rows.map((r) => `<div class="need-of"><div><b>${esc(r.name)}</b> <span class="hint">${r.answered} answered · ${r.boxed} boxed by you</span><br>
+    <span class="${r.ok ? "ok" : ""}">${esc(r.text)}</span>${!r.ok && r.nobox ? ` <span class="hint">Boxes you draw are learned from first.</span>` : ""}</div>
+    ${!r.ok && r.nobox ? `<button class="quiet" data-box="${esc(r.name)}">Draw ${r.nobox} missing box${r.nobox > 1 ? "es" : ""}</button>` : ""}</div>`).join("");
+  $("needs-card").hidden = !rows.length;
+  if (html !== needsShown) $("needs").innerHTML = needsShown = html;
+}
+
+$("needs").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-box]");
+  if (!b) return;
+  $("ph-name").value = b.dataset.box;
+  $("ph-need").checked = true;
+  await loadPhotos(false);
+  $("photos-card").scrollIntoView({ behavior: "smooth" });
+});
+
+// ---- Repeat visitors: unknown animals that look alike -------------------------------------
+const GROUP_SHOWN = 12;
+let gTimer = 0, gShown = "", gGroups = [];
+
+function gError(err) {
+  $("g-error").textContent = err.message;
+  $("g-error").hidden = false;
+}
+
+async function loadGroups() {
+  clearTimeout(gTimer);
+  try {
+    const d = await api("groups");
+    const r = d.result;
+    $("g-error").hidden = true;
+    $("g-run").disabled = d.running;
+    $("g-run").textContent = d.model_ready ? "Look for repeat visitors" : `Download ${d.model_mb} MB model and look`;
+    let say = d.model_ready ? "" : "The first time, it downloads a general image model once (DINOv2 small, Apache 2.0, from huggingface.co). Nothing of yours is sent.";
+    if (d.running) say = "Looking… this can take a few minutes.";
+    else if (r?.error) say = `It failed: ${r.error}`;
+    else if (r) {
+      say = r.proof.ok
+        ? `Checked on your named animals: ${r.proof.right} of ${r.proof.grouped} grouped visits were with the right one. ${r.groups.length ? "Tap a photo that doesn't belong to leave it out." : "No unknown animal has been back often enough yet."}`
+        : r.proof.reason;
+      say += ` (${new Date(r.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })})`;
+    }
+    $("g-state").textContent = say;
+    const groups = d.running ? [] : r?.groups || [];
+    // Redrawn only when it changes, so a name being typed stays.
+    const key = JSON.stringify(groups);
+    if (key !== gShown) {
+      gShown = key;
+      gGroups = groups;
+      $("g-list").innerHTML = groups.map((g) => `<div class="group-of">
+        <b>${esc(g.kind)}</b> <span class="hint">${g.visits} visits on ${g.days} days · ${g.photos.length} photos</span>
+        <div class="photo-grid">${g.photos.slice(0, GROUP_SHOWN).map((p) => `<button class="ph" data-id="${esc(p.id)}" aria-pressed="true" aria-label="Photo, included"><img loading="lazy" alt="" src="${photoUrl(p, true)}"></button>`).join("")}</div>
+        <div class="row"><input type="text" placeholder="Its name" aria-label="Name for this animal"><button data-name>Save name</button></div>
+      </div>`).join("");
+    }
+    if (d.running) gTimer = setTimeout(loadGroups, 5000);
+  } catch (err) {
+    gError(err);
+  }
+}
+
+$("g-run").addEventListener("click", async () => {
+  $("g-run").disabled = true;
+  try {
+    await api("groups", {});
+    await loadGroups();
+  } catch (err) {
+    gError(err);
+    $("g-run").disabled = false;
+  }
+});
+$("g-list").addEventListener("click", async (e) => {
+  const tapped = e.target.closest(".ph");
+  if (tapped) {
+    const off = tapped.classList.toggle("off");
+    tapped.setAttribute("aria-pressed", String(!off));
+    tapped.setAttribute("aria-label", off ? "Photo, left out" : "Photo, included");
+    return;
+  }
+  const save = e.target.closest("[data-name]");
+  if (!save) return;
+  const box = save.closest(".group-of");
+  const answer = box.querySelector("input").value.trim();
+  if (!answer || isUnknown(answer)) { box.querySelector("input").focus(); return; }
+  const group = gGroups[[...$("g-list").children].indexOf(box)];
+  const left = new Set([...box.querySelectorAll(".ph.off")].map((b) => b.dataset.id));
+  save.disabled = true;
+  try {
+    // Every photo of the group, also those past the ones shown, except the ones left out.
+    for (const p of group.photos) if (!left.has(p.id)) await api("marks", { day: p.day, id: p.id, answer });
+    await loadGroups();
+    loadNames();
+  } catch (err) {
+    gError(err);
+    save.disabled = false;
+  }
+});
+loadGroups();
 
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 refresh();

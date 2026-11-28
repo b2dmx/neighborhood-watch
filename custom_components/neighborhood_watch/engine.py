@@ -1927,14 +1927,7 @@ class WatchEngine:
     def build_summary(self, now: datetime | None = None) -> logic.Summary:
         now = now or dt_util.utcnow()
         since = self.night_start()
-        entries = [
-            (s["animal"], s.get("where", ""), bool(s.get("possible")) and not s.get("user"))
-            for s in self.sightings()
-            if s.get("log") and not s.get("wrong") and (since is None or (_dt(s.get("time")) or now) > since)
-        ]
-        order = [a.name for a in self.animals.values()]
-        order += [n for n in dict.fromkeys(e[0] for e in entries) if n not in order and self.is_wildlife(n)]
-        summary = logic.summarize(entries, order)
+        summary = self._summarise(since, now)
         if self.options.get(CONF_DATASET, True):
             limit = int(float(self.options.get(CONF_DATASET_GB, 5)) * 1024**3)
             self.entry.async_create_background_task(
@@ -1952,6 +1945,83 @@ class WatchEngine:
         self._save()
         self._notify()
         return summary
+
+    def _summarise(self, since: datetime | None, until: datetime) -> logic.Summary:
+        """A night's sightings as text. One you reviewed and weren't sure of is only possible."""
+        entries = [
+            (
+                s["animal"],
+                s.get("where", ""),
+                s.get("user") == "unsure" or (bool(s.get("possible")) and not s.get("user")),
+            )
+            for s in self.sightings()
+            if s.get("log")
+            and not s.get("wrong")
+            and (since is None or (_dt(s.get("time")) or until) > since)
+            and (_dt(s.get("time")) or until) <= until
+        ]
+        order = [a.name for a in self.animals.values()]
+        order += [n for n in dict.fromkeys(e[0] for e in entries) if n not in order and self.is_wildlife(n)]
+        return logic.summarize(entries, order)
+
+    def _refresh_summary(self) -> None:
+        """The last night summary again, after an answer changed what was in that night."""
+        stored = self.data.get("summary")
+        built = _dt((stored or {}).get("built_at"))
+        if not stored or built is None:
+            return
+        summary = self._summarise(_dt(stored.get("night_started")), built)
+        stored.update(text=summary.text, lines=summary.lines, counts=summary.counts, places=summary.places)
+
+    def _showing(self, row: dict[str, Any]) -> dict[str, Any]:
+        """Where a camera (and the hub) still show this sighting, as it is now."""
+        cam = self.camera_state(row.get("camera", "")) if row.get("camera") in self.cameras else {}
+        found = {"last": cam.get("last"), "last_sighting": self.data.get("last_sighting")}
+        shown = {k: dict(v) for k, v in found.items() if v and v.get("id") == row.get("id")}
+        key = str(row.get("animal") or "").lower()
+        if visit := (cam.get("visits") or {}).get(key):
+            shown["visit"] = [key, visit]
+        if "last" in shown:
+            shown.update(current=cam.get("current"), noteworthy=cam.get("last_noteworthy"))
+        return shown
+
+    def _relabel_shown(self, row: dict[str, Any], before: str | None) -> None:
+        """After an answer, the camera's last detection and the last sighting say what you
+        said: nothing keeps showing what it was first taken for."""
+        name = logic.NO_ANSWER if row.get("wrong") else row.get("animal")
+        cam = self.camera_state(row.get("camera", "")) if row.get("camera") in self.cameras else {}
+        for shown in (cam.get("last"), self.data.get("last_sighting")):
+            if not shown or shown.get("id") != row.get("id"):
+                continue
+            if shown.get("animal") != name:
+                shown.update(description="", pattern="", priority_candidate="",
+                             first_look_said="", second_opinion_said="", detector=None)
+                shown.pop("seen", None)
+            shown.update(animal=name, confidence=row.get("confidence"), counted=bool(row.get("counted")))
+        # The visit it opened for the first name goes too: that animal's real arrival alerts.
+        key = str(before or "").lower()
+        if key != str(name or "").lower() and (cam.get("visits") or {}).get(key) == row.get("time"):
+            del cam["visits"][key]
+        if (cam.get("last") or {}).get("id") != row.get("id"):
+            return
+        real = not row.get("wrong") and bool(
+            self.animal_by_name(name or "") or logic.is_unknown(name or "") or self.is_wildlife(name or "")
+        )
+        if self.until_active(cam.get("current_until")):
+            cam["current"] = name if real else None
+        if cam.get("last_noteworthy") == before and before != name:
+            cam["last_noteworthy"] = name if real else None
+
+    def _show_again(self, row: dict[str, Any], shown: dict[str, Any]) -> None:
+        """Undo: what the camera and the hub showed before the answer."""
+        cam = self.camera_state(row.get("camera", "")) if row.get("camera") in self.cameras else {}
+        if "last" in shown and (cam.get("last") or {}).get("id") == row.get("id"):
+            cam["last"] = shown["last"]
+            cam["current"], cam["last_noteworthy"] = shown.get("current"), shown.get("noteworthy")
+        if cam and (visit := shown.get("visit")):
+            cam.setdefault("visits", {}).setdefault(visit[0], visit[1])
+        if "last_sighting" in shown and (self.data.get("last_sighting") or {}).get("id") == row.get("id"):
+            self.data["last_sighting"] = shown["last_sighting"]
 
     async def _prune_dataset(self, limit: int) -> None:
         try:
@@ -2056,7 +2126,7 @@ class WatchEngine:
             answer = "other"
         # Remember how it was, so the last answer can be undone.
         undo = {"id": row.get("id"), "at": _iso(dt_util.utcnow()), "answer": answer,
-                "before": {k: row.get(k) for k in _ANSWER_KEYS}}
+                "before": {k: row.get(k) for k in _ANSWER_KEYS}, "shown": self._showing(row)}
         before = row.get("animal")
         old = self.animal_by_name(before or "")
         if row.get("scan") or (row.get("user") == "other" and answer.lower() != "other"):
@@ -2067,6 +2137,8 @@ class WatchEngine:
             # Looked at, but no verdict: leaves the queue, never labels the training frame.
             row["user"] = "unsure"
             row["label"] = None
+            if old:  # you looked and couldn't back it: it no longer counts as confirmed
+                self._reconfirm(old, row, lost=True)
         elif answer.lower() == "right":
             # Also after an earlier "wrong": it's back on the animal. A person's yes is as
             # sure as it gets (a priority animal's confirmed sighting).
@@ -2108,6 +2180,9 @@ class WatchEngine:
             )
         undo["after"] = row.get("animal")
         undo["where"] = row.get("where")
+        if row.get("user") != "unsure":
+            self._relabel_shown(row, before)
+        self._refresh_summary()
         self.data["last_answer"] = undo
         self._save()
         self._notify()
@@ -2132,6 +2207,8 @@ class WatchEngine:
             if subject and not row.get("scan"):
                 here = row.get("animal") == subject.name and row.get("counted") and not row.get("wrong")
                 await self._recompute(subject, row, removed=not here)
+        self._show_again(row, undo.get("shown") or {})
+        self._refresh_summary()
         if row.get("day"):
             await self.hass.async_add_executor_job(
                 dataset.set_label, self.dataset_root, row["day"], row["id"], row.get("label"), row.get("user"),
@@ -2140,6 +2217,26 @@ class WatchEngine:
         self._save()
         self._notify()
         return {"undone": row.get("id"), "answer": undo.get("answer")}
+
+    def _reconfirm(
+        self, subject: AnimalConfig, row: dict[str, Any], *, lost: bool, removed: bool = False
+    ) -> None:
+        """A priority animal's confirmed signal after a sighting changed. lost: this one no
+        longer backs it (it was another animal, or you aren't sure)."""
+        state = self.animal_state(subject)
+        sure = [
+            s for s in self.counted_sightings(subject)
+            if s.get("confidence") in (logic.HIGH, "confirmed") and s.get("user") != "unsure"
+        ]
+        if subject.priority:
+            if sure:
+                state["last_confirmed"] = sure[-1]["time"]
+                state["confirmed_where"] = sure[-1]["where"]
+            elif removed or state.get("last_confirmed") == row.get("time"):
+                state["last_confirmed"] = None
+                state["confirmed_where"] = None
+        if lost and (not sure or sure[-1]["time"] < row.get("time", "")):
+            state["confirmed_until"] = None
 
     async def _recompute(
         self, subject: AnimalConfig, row: dict[str, Any], removed: bool = False
@@ -2154,11 +2251,9 @@ class WatchEngine:
         if known and (latest is None or known > (_dt(latest["time"]) or known)):
             state["last_seen"] = _iso(known)
             state["location"] = subject.known_location
-        if subject.priority:
-            sure = [s for s in rows if s.get("confidence") in (logic.HIGH, "confirmed")]
-            state["last_confirmed"] = sure[-1]["time"] if sure else state.get("last_confirmed") if not removed else None
-            if sure:
-                state["confirmed_where"] = sure[-1]["where"]
+        self._reconfirm(subject, row, lost=removed or row.get("user") == "unsure", removed=removed)
+        if removed and (latest is None or latest["time"] < row.get("time", "")):
+            state["on_camera_until"] = None
         photo = self.photo_path(subject)
         if removed:
             if state.get("photo_at") == row.get("time"):
@@ -2169,7 +2264,7 @@ class WatchEngine:
             cam_state = self.camera_state(row.get("camera", ""))
             if cam_state.get("current") == subject.name:
                 cam_state["current"] = None
-        elif latest is row and row.get("day"):
+        elif latest is row and row.get("day") and state.get("photo_at") != row.get("time"):
             frame = await self.hass.async_add_executor_job(
                 dataset.read_frame, self.dataset_root, row["day"], row["id"]
             )
