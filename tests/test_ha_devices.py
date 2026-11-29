@@ -71,7 +71,7 @@ async def test_person_switch_sits_on_their_phone(hass: HomeAssistant, tmp_path: 
     phone = devices.async_get_or_create(
         config_entry_id=app.entry_id, identifiers={("mobile_app", "phone-1")}, name="Ann's Phone"
     )
-    from .test_ha_v03 import person_sub
+    from .helpers import person_sub
 
     entry = MockConfigEntry(
         domain=DOMAIN,

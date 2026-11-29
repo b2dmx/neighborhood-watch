@@ -31,10 +31,6 @@ def _section_keys(result, name: str) -> list[str]:
 async def _onboard_to(hass: HomeAssistant, step: str):
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"first_look": ["ai_task.gemini"]})
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {"night_start": "20:00:00", "night_end": "08:00:00", "use_dark": True}
-    )
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"pests": []})
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"cameras": []})
     assert result["step_id"] == step
     return result
@@ -97,7 +93,7 @@ async def test_detector_mode_saves_while_the_detector_is_down(hass: HomeAssistan
     aioclient_mock.get("http://offline:8765/health", exc=TimeoutError())
     result = await _options(hass, entry, "detector")
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"detector_url": "http://offline:8765/", "detector_mode": "skip_empty", "detector_min": 0.3}
+        result["flow_id"], {"detector_url": "http://offline:8765/", "detector_use": "save", "fine_tuning": {"detector_min": 0.3}}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options["detector_mode"] == "skip_empty"

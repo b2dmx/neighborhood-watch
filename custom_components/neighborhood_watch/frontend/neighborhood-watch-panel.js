@@ -74,10 +74,10 @@ const INTRO = {
 };
 const FORMS = {
   cameras: [["schedule"]],
-  animals: [["pests"], ["catch_alls"]],
-  alerts: [["alerts"], ["notifications"]],
-  ai: [["models"], ["advanced", "identification"]],
-  detector: [["advanced", "detector"], ["advanced", "training"]],  // the vision status goes below them
+  animals: [["alerts_menu", "pests"], ["alerts_menu", "catch_alls"]],
+  alerts: [["alerts_menu", "alerts"], ["alerts_menu", "notifications"]],
+  ai: [["ai_menu", "models"], ["ai_menu", "identification"]],
+  detector: [["ai_menu", "detector"], ["ai_menu", "training"]],  // the vision status goes below them
 };
 
 const STYLE = `
@@ -991,7 +991,8 @@ class NeighborhoodWatchPanel extends HTMLElement {
       this._addForm(main, { kind: "animal", subentryId: item?.id || null, heading: false, onDone: done, preview: true });
     } else {
       const pick = kind === "cameras" ? { camera: item?.id || NEW } : { person: item?.id || NEW };
-      this._addForm(main, { path: [kind, pick], heading: false, onDone: done });
+      const path = kind === "people" ? ["alerts_menu", kind, pick] : [kind, pick]; // people sit in a submenu
+      this._addForm(main, { path, heading: false, onDone: done });
     }
     h.focus();
   }
@@ -1164,7 +1165,7 @@ class NeighborhoodWatchPanel extends HTMLElement {
   // The Detector agreement sensor's week, in one line.
   _agreement(a) {
     if (!a) return "";
-    const none = a.misses === 0 ? " · No misses: you can set Mode to Skip empty frames in Local detector above." : "";
+    const none = a.misses === 0 ? " · No misses: in Local detector above you can choose “Also skip the AI when it sees no animal”." : "";
     return `<div class="hint" style="margin-top: 14px">This week: ${esc(a.percent)}% agree with the AI · ${esc(a.misses)} missed animal${a.misses === 1 ? "" : "s"}${none}</div>`;
   }
 

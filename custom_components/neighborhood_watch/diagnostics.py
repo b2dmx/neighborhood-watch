@@ -12,6 +12,7 @@ from .const import (
     CONF_DETECTOR_URL,
     CONF_NAME,
     CONF_NOTIFY,
+    CONF_PAGE_PASSWORD,
     CONF_PEOPLE,
     CONF_PERSON,
     CONF_PUBLIC_URL,
@@ -20,7 +21,7 @@ from .const import (
 )
 from .engine import WatchEngine
 
-TO_REDACT = {CONF_PUBLIC_URL, CONF_DETECTOR_URL, CONF_DATASET_DIR}
+TO_REDACT = {CONF_PUBLIC_URL, CONF_DETECTOR_URL, CONF_DATASET_DIR, CONF_PAGE_PASSWORD}
 # People: who they are, their phones and where they are.
 PERSON_REDACT = {CONF_NAME, CONF_NOTIFY, CONF_PERSON, CONF_QUIET_ZONES}
 

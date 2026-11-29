@@ -52,12 +52,12 @@ Copy `custom_components/neighborhood_watch` into your `config/custom_components`
 
 Onboarding walks through:
 
-1. **AI models.** The first look and the second opinion, each in order. Only one model is needed (for the first look); the rest is optional. Paid models and the first model's busy hours are set later under **Configure → AI models**.
-2. **When to watch.** Start and end times, whether darkness also counts, or **Watch all day**. Under **More**: when the night summary is built, and how long an animal shows as on camera. While any animal's missing mode is on, cameras are checked all day.
-3. **Pests.** Pick (or type) the animals that are pests, e.g. raccoon, opossum, skunk. Nothing else about wildlife needs setting up: every animal the AI names is recognised and tracked.
-4. **Cameras.** Pick them, then confirm each one. Its name and sensors are filled in from the camera's own device: motion and animal sensors start a check, person and vehicle sensors skip it.
-5. **Who gets alerts.** Pick from the phones with the Home Assistant app. iPhone and Android critical alerts are both supported.
-6. **Animals.** Named animals, one at a time: name, what it looks like, identification tips, coat pattern and main tone at night (infrared shows tones, not colours), and whether it is a priority or always-strict animal. A reference photo is optional. Leave the name empty when you're done, or straight away if you only care about pests. This last page also says if no cameras were picked, no phones were found or no second opinion model was picked, so nothing is missed.
+1. **AI models.** The first look and the second opinion, each in order. Only one model is needed (for the first look); the rest is optional. Paid models and the first model's busy hours are set later under **Configure → AI and detector → AI models**.
+2. **Cameras.** Pick them, then confirm each one. Its name and sensors are filled in from the camera's own device: motion and animal sensors start a check, person and vehicle sensors skip it.
+3. **Who gets alerts.** Pick from the phones with the Home Assistant app. iPhone and Android critical alerts are both supported.
+4. **Animals.** Named animals, one at a time: name, what it looks like, identification tips, coat pattern and main tone at night (infrared shows tones, not colours), and whether it is a priority or always-strict animal. A reference photo is optional. Leave the name empty when you're done, or straight away if you only care about pests. This last page also says if no cameras were picked, no phones were found or no second opinion model was picked, so nothing is missed.
+
+Watch hours start at 20:00–08:00 and whenever it is dark, and the pests at a usual list; change either under **Configure** whenever you like.
 
 Afterwards, change anything on the [Neighborhood Watch page](#the-neighborhood-watch-page) in the sidebar, or on the integration page: **Add animal**, each animal's ⋮ → **Edit animal**, and **Configure** for the rest. Less-used settings sit in sections you can open. What each has:
 
@@ -92,16 +92,17 @@ Removing asks first. These are the same settings as **Configure** and **Add anim
 
 | Page | Settings (defaults) |
 |---|---|
-| Cameras / People | Pick one to change or remove, or add one |
+| Cameras | Pick one to change or remove, or add one |
 | When to watch | 20:00–08:00, also when dark, or all day; summary at 08:05; on camera for 10 min |
-| Pests | The pest list; where pests alert (Alert at / Critical alerts at; default every camera) |
-| Other animals and motion | Alert at / Critical alerts at for Other wildlife, Unknown animals and Unsure motion (all every camera, except unsure motion: none) |
-| Alerts | Send alerts (on); lowest confidence that alerts (medium); Right / Not sure / Other buttons on alerts (on); page that opens when you tap an alert (empty) |
-| Pictures in alerts | Public address for picture links (defaults to the external URL) |
-| AI models | First look, second opinion, paid models; optional busy hours for the first model (see [AI models](#ai-models)) |
-| Advanced → AI instructions | Notes for the AI (all cameras), common visitors (hints, not a limit), reference photos (on), recently absent after 14 days, the AI instructions (with placeholders; empty follows the built-in default) |
-| Advanced → Saved photos | Save checked photos (on; needed for Review); folder (empty: the media folder's `neighborhood_watch/dataset`, or a NAS share); keep at most 5 GB |
-| Advanced → Local detector | Address (empty: off; checked when you save); mode (Test only); how sure the detector must be (0.2). See [Local detector](#local-detector-optional) |
+| Alerts and people → People | Who gets alerts: pick one to change or remove, or add one |
+| Alerts and people → How alerts behave | Send alerts (on); lowest confidence that alerts (medium); early "Likely" alert (names it usually gets right); Right / Not sure / Other buttons on alerts (on); page that opens when you tap an alert (empty) |
+| Alerts and people → Pests | The pest list; where pests alert (Alert at / Critical at; default every camera) |
+| Alerts and people → Other animals and motion | Alert at / Critical at for Other wildlife, Unknown animals and Unsure motion (all every camera, except unsure motion: none) |
+| Alerts and people → Pictures away from home | Public address for picture links (defaults to the external URL) |
+| AI and detector → AI models | First look, second opinion, paid models, when to ask the next model (10 s); optional busy hours for the first model (see [AI models](#ai-models)) |
+| AI and detector → Local detector | Address (empty: off; checked when you save); how much to rely on it (name animals it has proved); fine tuning. See [Local detector](#local-detector-optional) |
+| AI and detector → Saved photos | Save checked photos (on; needed for Review); folder (empty: the media folder's `neighborhood_watch/dataset`, or a NAS share); keep at most 5 GB |
+| AI and detector → AI instructions | Notes for the AI (all cameras), common visitors (hints, not a limit), reference photos (on), recently absent after 14 days, the AI instructions (with placeholders; empty follows the built-in default) |
 
 ### AI models
 
@@ -188,7 +189,7 @@ These join the camera's own device (from its integration, e.g. UniFi Protect), s
 
 ## Alerts
 
-The integration sends the alerts itself, to every person you add. Every alert is about something: one of your animals, or one of four catch-alls under **Configure → Pests** and **Configure → Other animals and motion**: **pests**, **other wildlife** (every other wild animal), **unknown animals** (a cat or dog that isn't one of yours) and **unsure motion**. The catch-alls are set per group, not per kind. Each animal and catch-all has two settings:
+The integration sends the alerts itself, to every person you add. Every alert is about something: one of your animals, or one of four catch-alls under **Configure → Alerts and people** (Pests, and Other animals and motion): **pests**, **other wildlife** (every other wild animal), **unknown animals** (a cat or dog that isn't one of yours) and **unsure motion**. The catch-alls are set per group, not per kind. Each animal and catch-all has two settings:
 
 - **Alert at:** all cameras, chosen cameras, or none.
 - **Critical alerts at:** where its **Critical alerts switch** makes it ring through silent mode. Empty: every camera in Alert at. Picking a camera here also alerts there.
@@ -249,18 +250,20 @@ The AI models never learn from your corrections, so the integration keeps what's
   <img src="../vision/logo.png" alt="Neighborhood Watch vision" width="320">
 </picture>
 
-The `vision` folder holds a small service that runs [MegaDetector](https://microsoft.github.io/Biodiversity/base/models/detection/ultralytics_based/megadetectorv6/), a free camera-trap model that finds animals, people and vehicles. It can run on your own machine: a NAS, a mini PC or any Docker host. It uses an Intel GPU if there is one, otherwise the CPU. Once it's set under **Configure → Advanced → Local detector**, it looks at every frame before the AI:
+The `vision` folder holds a small service that runs [MegaDetector](https://microsoft.github.io/Biodiversity/base/models/detection/ultralytics_based/megadetectorv6/), a free camera-trap model that finds animals, people and vehicles. It can run on your own machine: a NAS, a mini PC or any Docker host. It uses an Intel GPU if there is one, otherwise the CPU. Once its address is set under **Configure → AI and detector → Local detector**, it looks at every frame before the AI. One choice there, **How much to rely on it**, decides what happens with what it sees:
 
-- **Test only:** it's asked about every frame, and the **Detector agreement** sensor shows how often it agrees with the AI. A *miss* means the AI saw an animal and the detector didn't.
-- **Skip empty frames:** when it finds no animal, the frame never reaches the AI. That saves quota on wind, cobwebs and shadows. In missing mode the AI always looks, and if the detector is down every frame goes to the AI as usual.
+- **Only watch:** it's asked about every frame, and nothing changes. The **Detector agreement** sensor shows how often it agrees with the AI; a *miss* means the AI saw an animal and the detector didn't.
+- **Backup:** its names are used only when no AI answers.
+- **Name animals it has proved** (default): see below; the AI looks at the rest.
+- **Also skip the AI when it sees no animal:** as above, and a frame with no animal never reaches the AI, which saves quota on wind, cobwebs and shadows. Choose it once there are no misses. In missing mode the AI always looks, and if the detector is down every frame goes to the AI as usual.
 
-Once it's [trained on your photos](#training-the-detector-on-your-photos), the same model also **names** what it finds (each of your animals, Raccoon, Deer, ...), and the aim is to need the AI less and less, until not at all. **Use the detector's names** (same page) decides how its names are used:
+Once it's [trained on your photos](#training-the-detector-on-your-photos), the same model also **names** what it finds (each of your animals, Raccoon, Deer, ...), and the aim is to need the AI less and less, until not at all. How its names are used:
 
-- **Trust it first** (default): a name it has proved it gets right is used straight away, with no AI call. "Proved" means right at least 95% of the time on the held-back photos (and at least 15 times), from a line measured for each name separately; every held-back photo it wrongly gave that name to counts against it, lookalikes without a name of their own included. Priority, always-strict, long-absent and missing animals still go to the AI, and while **any** animal is in missing mode the AI looks at everything (the model could call the missing one by a lookalike's name). Below the line, the AI looks as usual. The same goes for a photo with only a **person** or a **car**: once training has proved a line for that kind, a check at or above it with no animal found (every animal score under 0.2) is recorded as Nothing without asking the AI. A Nothing with a person or car scored at least 0.5 reads "Nothing · person seen" (or "car seen") in the card.
-- **Only when no AI model answers:** its name (sure or not) instead of **No answer**. A priority, always-strict, long-absent or missing animal named this way is shown but not counted until you confirm it.
+- **Name animals it has proved**, and the last choice: a name it has proved it gets right is used straight away, with no AI call. "Proved" means right at least 95% of the time on the held-back photos (and at least 15 times), from a line measured for each name separately; every held-back photo it wrongly gave that name to counts against it, lookalikes without a name of their own included. Priority, always-strict, long-absent and missing animals still go to the AI, and while **any** animal is in missing mode the AI looks at everything (the model could call the missing one by a lookalike's name). Below the line, the AI looks as usual. The same goes for a photo with only a **person** or a **car**: once training has proved a line for that kind, a check at or above it with no animal found (every animal score under 0.2) is recorded as Nothing without asking the AI. A Nothing with a person or car scored at least 0.5 reads "Nothing · person seen" (or "car seen") in the card.
+- **Backup** (and when no AI answers on any other choice): its name (sure or not) instead of **No answer**. A priority, always-strict, long-absent or missing animal named this way is shown but not counted until you confirm it.
 
 A name the model gave itself is never used to train it (only your answers and the AI's are), and such sightings don't count towards the detector's agreement score.
-- **Never.**
+- **Only watch:** its names are never used.
 
 The Detector tab shows which names it's trusted with, which it's still learning, and how many sightings this week were named without an AI call.
 
@@ -270,9 +273,25 @@ A new or changed address is checked when you save it: if the service doesn't ans
 
 **Where to see it:** the **Detector** tab of the [Neighborhood Watch page](#the-neighborhood-watch-page) shows the detector, its training and past rounds, and has the training settings. The service has the same page of its own at its address, for example `http://your-nas:8765/`.
 
+### Settings on the vision page
+
+Turn on **Configure → AI and detector → Local detector → Settings on the detector's page → Manage Neighborhood Watch from that page**. The vision page's **Home Assistant settings** card then opens the same settings menu (cameras, when to watch, alerts and people, AI and detector), adds, edits and removes animals, and flips the switches. The forms are Home Assistant's own, so both places always show the same settings, with the same checks. Files and sounds (a reference photo upload, a deterrent sound) are changed in Home Assistant; pick reference photos with the **Reference photos** card.
+
+Off by default. Home Assistant polls the vision service for requests and applies them; the service holds no sign-in to Home Assistant, only the identifier of the Home Assistant that polls it. You can set a password (checked by Home Assistant; five wrong tries lock it for a minute). Without one, anyone on your network who can open the page can change these settings. The page is plain HTTP, so keep it on a network you trust and don't expose it to the internet.
+
 ### What each animal needs (the vision page)
 
 A card listing every name you've answered: whether the served model's name for it is trusted (and from which score), how many test photos it named right, how many answered photos it still needs for a name of its own, and a button that shows its answered photos with no box so you can draw them. Trusted doesn't mean finished: it keeps learning that animal.
+
+### Reference photos (the vision page)
+
+Pick an animal and **Show its best photos**: its answered photos where it is largest and sharpest. Tap one and **Use as reference photo**; Home Assistant applies it on its next check.
+
+### Speed: early alerts and slow models
+
+- **Early "Likely" alert** (Configure → Alerts and people → How alerts behave): when your detector names what it sees but the AI still has to look, its guess is sent at once as "Likely Milo — Yard". The AI's answer replaces that notification (without a second sound if it agrees) or clears it. By default only for names the detector got right at least 3 times in 4 on 10 or more test photos. Never critical, and only to phones with the Home Assistant app.
+- **Slow models** (Configure → AI and detector → AI models): if a First look model hasn't answered after 10 seconds, the next free one is asked too and the first answer is used. 0 turns it off. Paid models are never asked early.
+- The **AI calls today** sensor shows how long each step of a check usually takes (`timing`) and each model's typical answer time.
 
 ### Photos tool (the vision page)
 

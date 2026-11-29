@@ -61,6 +61,7 @@ def main() -> None:
                     "names": sorted(set(model.labels.values()) - {"animal", "person", "vehicle"}) if model.named else [],
                     "sure": model.id_info.get("sure", {}),
                     "clear": model.id_info.get("clear", {}),
+                    "per_name": model.id_info.get("per_name", {}),
                     "device": model.device,
                     "available": core.available_devices,
                 }

@@ -65,15 +65,7 @@ def fetch_model(work: Path = WORK, url: str = MODEL_URL, sha256: str = MODEL_SHA
     return target
 
 
-def animal_box(meta: dict) -> list[float] | None:
-    """Where the animal is (0-1): drawn by you, else the detector's, else the AI's."""
-    if box := photos._box(meta.get("user_box")):
-        return box
-    detector = meta.get("detector") or {}
-    size, boxes = detector.get("size") or [], detector.get("boxes") or []
-    if len(size) == 2 and all(size) and boxes and (box := photos._box(boxes[0].get("box"))):
-        return [box[0] / size[0], box[1] / size[1], box[2] / size[0], box[3] / size[1]]
-    return photos._box(meta.get("ai_box"))
+animal_box = photos.animal_box
 
 
 def crop(jpg: Path, box: list[float]) -> Image.Image | None:

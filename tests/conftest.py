@@ -29,7 +29,7 @@ if HAS_HA:
         # When no model answers, the engine waits before trying again: not in tests.
         from unittest.mock import patch  # noqa: PLC0415
 
-        with patch("custom_components.neighborhood_watch.engine.NO_ANSWER_RETRY_SECONDS", 0):
+        with patch("custom_components.neighborhood_watch.engine.ai.NO_ANSWER_RETRY_SECONDS", 0):
             yield
 
 

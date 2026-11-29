@@ -56,16 +56,28 @@ CONF_DETECTOR_MODE = "detector_mode"
 CONF_DETECTOR_MIN = "detector_min"
 DETECTOR_SHADOW = "shadow"  # ask it, record the answer, change nothing
 DETECTOR_SKIP = "skip_empty"  # no animal found: no AI call
-DETECTOR_MODES = [DETECTOR_SHADOW, DETECTOR_SKIP]
 # The detector trained on your answers also names the animals it finds.
 CONF_LOCAL_NAMING = "local_naming"
 LOCAL_OFF = "off"  # never use its names
 LOCAL_FILL = "fill_in"  # only when no AI model answers
 LOCAL_FIRST = "first"  # a name it has proved it gets right is used without asking the AI
-LOCAL_NAMING_MODES = [LOCAL_FIRST, LOCAL_FILL, LOCAL_OFF]
 SEEN_MIN = 0.5  # a person or vehicle scored at least this is mentioned with a "nothing"
 UNKNOWN_CHOICES = ("Unknown Cat", "Unknown Dog", "Unknown Animal")  # one you can't put a name to
 CLEAR_ANIMAL_MAX = 0.2  # "only a person / car" needs every animal score below this (as measured in training)
+# An alert with the local model's guess while the AI is still looking ("Likely ...").
+CONF_EARLY_ALERT = "early_alert"
+EARLY_OFF = "off"
+EARLY_USUAL = "usual"  # only a name it gets right at least EARLY_MIN_ACCURACY of the time
+EARLY_ANY = "any"
+EARLY_ALERT_MODES = [EARLY_USUAL, EARLY_ANY, EARLY_OFF]
+EARLY_MIN_ACCURACY = 0.75  # ...on the test photos of the last training round
+EARLY_MIN_PHOTOS = 10  # ...measured on at least this many
+# Managing the settings from the detector's own page (off until turned on).
+CONF_PAGE_SETTINGS = "page_settings"
+CONF_PAGE_PASSWORD = "page_password"
+# A first-look model that hasn't answered after this long: the next free one is asked too.
+CONF_HEDGE_SECONDS = "hedge_seconds"
+TIMINGS_KEPT = 200
 LOCAL_INFO_SECONDS = 600  # how long what the detector can name is remembered
 # The AI said nothing is there, but the detector saw an animal at least this surely: the
 # photo waits in To review. Your answer is a real empty scene to learn from, or a missed animal.
@@ -97,6 +109,7 @@ DEFAULT_OPTIONS: dict = {
     CONF_FIRST_LOOK: [],
     CONF_SECOND_OPINION: [],
     CONF_PAID: [],
+    CONF_HEDGE_SECONDS: 10,
     CONF_MAIN_START: "",
     CONF_MAIN_END: "",
     CONF_NIGHT_START: "20:00:00",
@@ -113,6 +126,7 @@ DEFAULT_OPTIONS: dict = {
     CONF_PUBLIC_URL: "",
     CONF_ALERTS: True,
     CONF_MIN_CONFIDENCE: MEDIUM,
+    CONF_EARLY_ALERT: EARLY_USUAL,
     CONF_PESTS: [],
     CONF_BUTTONS: True,
     CONF_REVIEW_PAGE: "",
@@ -121,6 +135,8 @@ DEFAULT_OPTIONS: dict = {
     CONF_DATASET_GB: 5,
     CONF_DATASET_FULL: False,
     CONF_DETECTOR_URL: "",
+    CONF_PAGE_SETTINGS: False,
+    CONF_PAGE_PASSWORD: "",
     CONF_DETECTOR_MODE: DETECTOR_SHADOW,
     CONF_DETECTOR_MIN: 0.2,
     CONF_LOCAL_NAMING: LOCAL_FIRST,

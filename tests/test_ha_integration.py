@@ -154,7 +154,7 @@ async def setup(hass: HomeAssistant, tmp_path: Path, freezer):
     with patch(
         "custom_components.neighborhood_watch.engine.camera_component.async_get_image",
         side_effect=fake_image,
-    ), patch("custom_components.neighborhood_watch.engine.NO_ANSWER_RETRY_SECONDS", 0):
+    ), patch("custom_components.neighborhood_watch.engine.ai.NO_ANSWER_RETRY_SECONDS", 0):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
         hass.services.async_register(
@@ -513,7 +513,7 @@ async def test_night_summary(hass, setup, freezer):
 async def test_set_reference_photo_from_last_photo(hass, setup):
     setup["ai"].say(FIRST, "Milo|high|uniform|black|")
     await trigger(hass, "yard")
-    with patch("custom_components.neighborhood_watch.engine.save_reference") as save:
+    with patch("custom_components.neighborhood_watch.engine.photos.save_reference") as save:
         await hass.services.async_call(DOMAIN, "set_reference_photo", {"animal": "Milo"}, blocking=True)
     assert save.call_args.args[0] == FRAME
 
@@ -626,7 +626,7 @@ async def test_the_last_busy_model_is_retried_once(hass, setup):
     setup["ai"].say(FIRST, HomeAssistantError("503 high demand"))
     setup["ai"].say(BACKUP, HomeAssistantError("503 high demand"))
     setup["ai"].say(PAID, HomeAssistantError("503 high demand"), "Milo|high|uniform|black|")
-    with patch("custom_components.neighborhood_watch.engine.BUSY_RETRY_SECONDS", 0):
+    with patch("custom_components.neighborhood_watch.engine.ai.BUSY_RETRY_SECONDS", 0):
         await trigger(hass, "yard")
     assert setup["ai"].calls[:4] == [FIRST, BACKUP, PAID, PAID]
     assert setup["events"][0].data["animal"] == "Milo"

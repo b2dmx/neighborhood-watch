@@ -61,3 +61,31 @@ def test_the_inbox_keeps_the_newest_and_only_forgets_what_was_applied(tmp_path):
             inbox.add("d1", "a", **bad)
     with pytest.raises(ValueError):
         inbox.add("..", "a", answer="x")
+
+
+def test_the_best_photos_of_an_animal_are_big_and_answered(tmp_path):
+    def photo(sid, box, label="Pepper", by="right"):
+        _photo(tmp_path, "d1", sid, label=label, labelled_by=by, time=f"2026-11-0{sid}T00:00:00", user_box=box)
+        image = Image.effect_noise((400, 300), 60).convert("RGB")
+        image.save(tmp_path / "d1" / f"{sid}.jpg")
+
+    photo("1", [0.4, 0.4, 0.5, 0.5])
+    photo("2", [0.1, 0.1, 0.8, 0.8])
+    photo("3", [0.1, 0.1, 0.9, 0.9], label="Milo")
+    photo("4", [0.1, 0.1, 0.9, 0.9], by="")  # nobody answered
+    lib = photos.Photos(tmp_path, tmp_path / "t")
+    found = lib.best("pepper")
+    assert [p["id"] for p in found] == ["2", "1"]
+    assert found[0]["box"] == [0.1, 0.1, 0.8, 0.8]
+    assert lib.cut("d1", "2")[:2] == b"\xff\xd8"
+    assert lib.best("nobody") == [] and lib.cut("d1", "9") is None
+
+
+def test_a_reference_pick_waits_in_the_inbox_with_its_box(tmp_path):
+    inbox = photos.Inbox(tmp_path / "inbox.json")
+    inbox.add("d1", "a", reference="Pepper", reference_box=[0.1, 0.1, 0.5, 0.5])
+    [item] = inbox.pending()
+    assert (item["reference"], item["reference_box"]) == ("Pepper", [0.1, 0.1, 0.5, 0.5])
+    assert "box" not in item  # the photo's own box is left alone
+    with pytest.raises(ValueError):
+        inbox.add("d1", "b", reference="Pepper")

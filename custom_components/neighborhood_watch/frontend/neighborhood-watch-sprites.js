@@ -1565,78 +1565,6 @@ function tube(g, pts, radii, c) {
     }
   }
 }
-// Four-legged animals with real anatomy: a deep chest and a haunch joined by a tucked waist,
-// jointed legs that taper to small paws (the hind legs bend back at the hock), a neck, a head
-// and a tapering muzzle. Coordinates are on the 32-unit grid.
-//   chest/hip: [cx, cy, rx, ry]; waist: radius between them; legs: [far front, near front,
-//   far hind, near hind] x positions; neck: [base, top] points; head: [cx, cy, rx, ry];
-//   muzzle: { pts, r }; tails: [pts, ...] with tailR radii; eye/nose: fine-grid pixels.
-function beast(o, f = {}) {
-  const g = grid(), body = grid(), tailG = grid();
-  const fur = o.fur, legC = o.legColor || fur, far = shade(legC, 0.72), headC = o.headColor || fur;
-  const feet = o.feet ?? 28.6, w = o.legW ?? 0.9;
-  const [cx, cy, crx, cry] = o.chest, [hx, hy, hrx, hry] = o.hip;
-  const [ff, fn, bf, bn] = o.legs;
-  const sw = f.walk ? (f.walk === 1 ? 0.9 : -0.9) : 0;
-  const elbow = o.elbow ?? cy + cry * 0.7, knee = o.knee ?? hy + hry * 0.75;
-  const frontLeg = (x, s) => [[[x + 0.5, cy], [x, elbow], [x + 0.15 + s * 0.4, feet - 1.3], [x - 0.45 + s, feet - 0.4]], [w * 1.45, w * 1.05, w * 0.72, w * 0.8]];
-  const backLeg = (x, s) => [[[x + 0.3, hy - hry * 0.15], [x - 1, knee], [x + 1.3 + s * 0.4, feet - 2.4], [x + 0.7 + s, feet - 1], [x - 0.2 + s, feet - 0.4]], [w * 2.1, w * 1.25, w * 0.78, w * 0.7, w * 0.8]];
-  const hdx = o.headDx || 0, hdy = (o.headDy || 0) + (f.alert ? -0.8 : 0);
-  const mv = (pts) => pts.map(([x, y]) => [x + hdx, y + hdy]);
-  const tails = o.tails || [];
-  const tail = tails[f.alert ? tails.length - 1 : f.tail || 0] || tails[0];
-  const tailR = o.tailR || (tail ? tail.map((_, i) => (o.tailW || 1) * (1 - 0.45 * i / (tail.length - 1))) : []);
-  if (tail) tube(tailG, tail, tailR, 1);
-  if (tail && !o.tailFront) tube(g, tail, tailR, o.tailColor || fur);
-  for (const [x, s, leg] of [[ff, -sw, frontLeg], [bf, sw, backLeg]]) { const [p, r] = leg(x, s); tube(g, p, r.map((v) => v * 0.9), far); }
-  const waist = o.waist ?? Math.min(cry, hry) * 0.72, wdy = o.waistDy ?? -(Math.min(cry, hry) - waist) * 0.85;
-  const trunk = (gg, c) => {
-    ellipse(gg, cx, cy, crx, cry, c);
-    ellipse(gg, hx, hy, hrx, hry, c);
-    tube(gg, [[cx, cy + wdy], [hx, hy + wdy]], [waist, waist], c);
-    if (o.hump) ellipse(gg, ...o.hump, c);
-  };
-  trunk(g, fur); trunk(body, 1);
-  for (const [x, s, leg] of [[fn, sw, frontLeg], [bn, -sw, backLeg]]) {
-    const [p, r] = leg(x, s);
-    tube(g, p, r, legC);
-    if (legC !== fur) tube(g, p.slice(0, 2), r.slice(0, 2), fur); // the upper leg stays in the coat
-  }
-  if (tail && o.tailFront) tube(g, tail, tailR, o.tailColor || fur);
-  if (o.neck) tube(g, [o.neck[0], ...mv(o.neck.slice(1))], o.neckR || [2, 1.5], fur);
-  if (o.under) o.under(g, mv);
-  ellipse(g, o.head[0] + hdx, o.head[1] + hdy, o.head[2], o.head[3], headC);
-  if (o.muzzle) tube(g, mv(o.muzzle.pts), o.muzzle.r, o.muzzleColor || headC);
-  for (const e of o.ears || []) tri(g, ...mv(e), o.earColor || headC);
-  if (o.earBlob) ellipse(g, o.earBlob[0] + hdx, o.earBlob[1] + hdy, o.earBlob[2], o.earBlob[3], o.earColor || headC);
-  if (o.over) o.over(g, mv);
-  outline(g, LINE);
-  // Light from above, the belly below: measured down each column of the trunk.
-  const lit = o.lit || shade(fur, 1.13), dim = shade(fur, 0.86), belly = o.belly || shade(fur, 0.84);
-  for (let x = 0; x < N; x++) {
-    let top = -1, bot = -1;
-    for (let y = 0; y < N; y++) if (body[y][x]) { if (top < 0) top = y; bot = y; }
-    if (top < 0) continue;
-    const h = bot - top + 1;
-    for (let y = top; y <= bot; y++) {
-      if (g[y][x] !== fur) continue;
-      const dt = y - top, db = bot - y;
-      const bf = o.bellyFrac ?? 0.17;
-      if (db < h * bf) g[y][x] = belly;
-      else if (db < h * (bf + 0.16)) g[y][x] = dim;
-      else if (dt < 1.5) g[y][x] = lit;
-    }
-  }
-  if (o.dorsal) recolor(g, (x, y, c) => body[y][x] && !body[y - 2]?.[x] && c !== LINE, o.dorsal);
-  const inE = ([ex0, ey0, erx, ery], x, y) => ((x + 0.5) / S - ex0) ** 2 / erx ** 2 + ((y + 0.5) / S - ey0) ** 2 / ery ** 2 <= 1;
-  if (o.mark) o.mark(g, { mv, body, dy: Math.round(hdy * S), dx: Math.round(hdx * S), inChest: (x, y) => inE(o.chest, x, y), inHip: (x, y) => inE(o.hip, x, y), inTail: (x, y) => tailG[y][x] && !body[y][x] });
-  if (!o.noToes) recolor(g, (x, y, c) => y > feet * S - 3 && g[y + 1]?.[x] === LINE && !g[y + 2]?.[x], (x, y) => shade(g[y][x], 0.62));
-  const [ex, ey] = o.eye, edy = Math.round(hdy * S), edx = Math.round(hdx * S);
-  px(g, ex + edx, ey + edy, f.blink ? g[ey + edy - 1]?.[ex + edx] || LINE : o.eyeColor || "#111");
-  if (o.eyeShine && !f.blink) px(g, ex + edx + 1, ey + edy - 1, o.eyeShine);
-  if (o.nose) px(g, o.nose[0] + edx + (o.noseDx || 0), o.nose[1] + edy, o.noseColor || "#111");
-  return g;
-}
 // A steady pseudo-random number per pixel, for speckled fur.
 function hash(x, y) {
   let h = (x * 374761393 + y * 668265263) >>> 0;
@@ -1675,10 +1603,6 @@ function walkerFrames(make) {
   const a = make({ walk: 1 }), b = make({ walk: 2 });
   if (JSON.stringify(a) === JSON.stringify(b)) return [[make({}), 0.25], [lift(make({}), 2), 0.18]];
   return [[a, 0.18], [make({}), 0.12], [b, 0.18], [make({}), 0.12]];
-}
-function alertWildFrames(make) {
-  const a = make({ alert: true });
-  return [[a, jitter(2.4)], [make({ alert: true, blink: true }), 0.18], [a, 1.2]];
 }
 const ACTS = {
   Raccoon: [[{ act: 1 }, 0.22], [{ act: 2 }, 0.22], [{ act: 1 }, 0.22], [{ act: 2 }, 0.22], [{ act: 1 }, 0.22]], // rubbing its paws

@@ -17,7 +17,7 @@ from homeassistant.setup import async_setup_component
 from custom_components.neighborhood_watch.const import DOMAIN
 
 from .test_ha_integration import FIRST, NIGHT, SECOND, FakeAI, animal_sub, camera_sub, trigger
-from .test_ha_v03 import _jpeg, person_sub
+from .helpers import _jpeg, person_sub
 
 EVERY = ["*"]
 

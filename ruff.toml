@@ -1,0 +1,12 @@
+# Real mistakes only: syntax errors, undefined or unused names, and likely bugs.
+target-version = "py312"
+line-length = 120
+
+[lint]
+select = ["E9", "F"]
+
+[lint.per-file-ignores]
+# The engine package hands these names on to the rest of the integration and the tests.
+"custom_components/neighborhood_watch/engine/__init__.py" = ["F401"]
+# Importing the fixture is how a test file uses it.
+"tests/*.py" = ["F401", "F811"]

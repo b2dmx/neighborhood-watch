@@ -13,34 +13,6 @@
           "second_opinion": "Looks again at unsure answers, unknown animals, priority and Always strict animals, wild animals like raccoons or foxes, and any animal a backup model named. Tip: put a smarter model first, and don't reuse First look's models."
         }
       },
-      "schedule": {
-        "title": "When to watch",
-        "description": "Cameras are checked between Watch from and Watch until. Also watch whenever it is dark adds the hours the sun is down. Watch all day ignores both and checks around the clock (uses more AI quota).",
-        "data": {
-          "night_start": "Watch from",
-          "night_end": "Watch until",
-          "use_dark": "Also watch whenever it is dark",
-          "watch_always": "Watch all day"
-        },
-        "data_description": {
-          "use_dark": "Adds the hours between sunset and sunrise.",
-          "watch_always": "For daytime visitors too. Every check uses AI quota, so this uses more."
-        },
-        "sections": {
-          "more": {
-            "name": "More",
-            "description": "When the night summary is built, and how long an animal shows as on camera.",
-            "data": {
-              "summary_time": "Night summary time",
-              "on_camera_minutes": "On camera for"
-            },
-            "data_description": {
-              "summary_time": "Last night's summary is built at this time each morning, and a new night starts. Set it just after Watch until.",
-              "on_camera_minutes": "How long an animal shows as on camera after a sighting."
-            }
-          }
-        }
-      },
       "cameras": {
         "title": "Cameras",
         "description": "Pick the cameras to watch. Each one is set up on the next pages, filled in from its own device. You can add more later under Configure → Cameras.",
@@ -137,10 +109,10 @@
               "critical_at": "Critical alerts at"
             },
             "data_description": {
-              "priority": "The animal you'd hate to miss, e.g. a pet that goes outside. It always gets a second look, it's only confirmed when both AI models agree and see its coat, and it gets a Confirmed on camera sensor. Needs a Second opinion model (Configure → AI models); without one it is never confirmed.",
+              "priority": "The animal you'd hate to miss, e.g. a pet that goes outside. It always gets a second look, it's only confirmed when both AI models agree and see its coat, and it gets a Confirmed on camera sensor. Needs a Second opinion model (Configure → AI and detector → AI models); without one it is never confirmed.",
               "pattern": "Priority animals only. Both AI models must report this pattern before it's confirmed. Leave Don't check if unsure: a wrong pick means it is never confirmed.",
               "base": "Priority animals only. The tone covering more than half the body; small white paws, a chest or a bib don't make it White. Infrared shows tones, not colours (a ginger cat often looks grey). Leave Don't check if unsure.",
-              "always_strict": "For an animal that's easy to mix up with another (e.g. a neighbour's look-alike): it only counts when both AI models are sure it's this one. Animals not seen for a while, and new ones until they're first confirmed, get this automatically. Ignored for a priority animal, which is already checked more strictly. Needs a Second opinion model (Configure → AI models); without one it is never confirmed.",
+              "always_strict": "For an animal that's easy to mix up with another (e.g. a neighbour's look-alike): it only counts when both AI models are sure it's this one. Animals not seen for a while, and new ones until they're first confirmed, get this automatically. Ignored for a priority animal, which is already checked more strictly. Needs a Second opinion model (Configure → AI and detector → AI models); without one it is never confirmed.",
               "alert_at": "Cameras where it alerts phones. Empty: no alerts (it's still tracked).",
               "critical_at": "Critical alerts ring through silent mode. Only while this animal's Critical alerts switch (at the top of its page on the Neighborhood Watch sidebar page, or on its device; it starts off) is on. Empty: every camera in Alert at. Picking a camera here also alerts there. iPhone: allow Critical Alerts for the Home Assistant app in iOS Settings → Notifications."
             }
@@ -159,19 +131,9 @@
           }
         }
       },
-      "wildlife": {
-        "title": "Pests",
-        "description": "Which animals are pests? Pests alert every time they come back and can be scared off with a camera's lights and sound. Every other animal is still recognised and tracked as wildlife, with no setup.",
-        "data": {
-          "pests": "Pests"
-        },
-        "data_description": {
-          "pests": "Pick from the list or type any animal."
-        }
-      },
       "people": {
         "title": "Who gets alerts",
-        "description": "These phones get Neighborhood Watch alerts, including missing-mode alerts (when you mark a lost pet as missing, every possible sighting rings). Each person's mutes, quiet zones and hours, and critical sound can be changed later under Configure → People.",
+        "description": "These phones get Neighborhood Watch alerts, including missing-mode alerts (when you mark a lost pet as missing, every possible sighting rings). Each person's mutes, quiet zones and hours, and critical sound can be changed later under Configure → Alerts and people → People.",
         "data": {
           "phones": "Phones"
         },
@@ -190,7 +152,7 @@
       "name_letters": "Use at least one letter or number in the name.",
       "sprite_cats_only": "Card pictures are cats only. Clear Picture on the card and Advanced: custom card picture, or set Species to Cat.",
       "appearance_not_settings": "Use setting: value lines, e.g. fur: \"#d0813f\" and tabby: true. Leave it empty to use the picture picked above.",
-      "needs_second_opinion": "Priority and Always strict need a Second opinion model. Add one under Configure → AI models, or turn these off.",
+      "needs_second_opinion": "Priority and Always strict need a Second opinion model. Add one under Configure → AI and detector → AI models, or turn these off.",
       "same_model": "Pick different models for Second opinion: a model rarely disagrees with itself."
     },
     "abort": {
@@ -205,24 +167,10 @@
         "menu_options": {
           "cameras": "Cameras",
           "schedule": "When to watch",
-          "pests": "Pests",
-          "catch_alls": "Other animals and motion",
-          "people": "People (who gets alerts)",
-          "alerts": "Alerts",
-          "notifications": "Pictures in alerts",
-          "models": "AI models",
-          "advanced": "Advanced"
+          "alerts_menu": "Alerts and people",
+          "ai_menu": "AI and detector"
         },
         "description": "Animals are on the integration page: Add animal adds one, and each animal's ⋮ menu has Edit animal. Each animal's switches (Alerts, Critical alerts, Missing mode) are on its device page and on the Neighborhood Watch sidebar page."
-      },
-      "advanced": {
-        "title": "Advanced",
-        "description": "Settings most people never need to change.",
-        "menu_options": {
-          "identification": "AI instructions",
-          "training": "Saved photos",
-          "detector": "Local detector"
-        }
       },
       "models": {
         "title": "AI models",
@@ -230,11 +178,13 @@
         "data": {
           "first_look": "First look",
           "second_opinion": "Second opinion",
-          "paid_models": "Which of the models above cost money"
+          "paid_models": "Which of the models above cost money",
+          "hedge_seconds": "Ask the next model if there's no answer after"
         },
         "data_description": {
           "first_look": "Runs on every sighting, tried in order. Tip: put the cheapest model with the biggest free allowance first (e.g. Flash-Lite), backups after it.",
           "second_opinion": "Looks again at unsure answers, unknown animals, priority and Always strict animals, wild animals like raccoons or foxes, and any animal a backup model named. Tip: put a smarter model first, and don't reuse First look's models.",
+          "hedge_seconds": "A slow model no longer holds up the alert: the next free First look model is asked too, and the first answer wins. Uses more calls; 0 turns it off. Paid models are never asked early.",
           "paid_models": "Tick the models from First look or Second opinion that cost money. They always go last in their list, and are never used to double-check a backup's answer. A model ticked only here is never used."
         },
         "sections": {
@@ -314,12 +264,14 @@
           "alerts": "Send alerts",
           "correction_buttons": "Right / Not sure / Other buttons on alerts",
           "review_page": "Page that opens when you tap an alert",
-          "min_confidence": "Lowest confidence that alerts"
+          "min_confidence": "Lowest confidence that alerts",
+          "early_alert": "Early \"Likely\" alert"
         },
         "data_description": {
           "alerts": "Turn off if your own automations send the alerts (they can use the sighting event).",
           "correction_buttons": "Tap to confirm or correct a sighting. Corrections fix tracking and are saved with the photo.",
           "review_page": "e.g. /neighborhood-watch#review (the sidebar page, admins only) or a dashboard with the card, e.g. /lovelace/pets#review. Empty = the app opens as usual.",
+          "early_alert": "With a local detector that names animals: its guess is sent at once as \"Likely ...\", and the AI's answer replaces it (or clears it). Never critical; phones with the Home Assistant app only.",
           "min_confidence": "Medium is a good start. Less sure answers don't alert; they wait in To review. Critical alerts, unsure motion and missing mode ignore this."
         }
       },
@@ -340,17 +292,36 @@
       },
       "detector": {
         "title": "Local detector",
-        "description": "Optional. A free detector on your own NAS or PC that looks at every photo before the AI. It trains on your answers in To review (on a schedule, or after every so many answers), and learns to name each animal you've answered often enough, so the AI is needed less and less. Start in Test only. Once the Detector tab shows 0 missed animals, switch to Skip empty frames.",
+        "description": "Optional. A free detector on your own NAS or PC that looks at every photo before the AI. It learns your animals from your answers in To review, so the AI is needed less and less.",
         "data": {
           "detector_url": "Address",
-          "detector_mode": "Mode",
-          "detector_min": "How sure the detector must be (0 to 1)",
-          "local_naming": "Use the detector's names"
+          "detector_use": "How much to rely on it"
         },
         "data_description": {
           "detector_url": "e.g. {example}. Leave empty to turn it off.",
-          "detector_min": "Below this the photo counts as empty. Lower catches more animals but skips fewer empty frames. 0.2 is a good start; lower it if the Detector agreement sensor shows misses.",
-          "local_naming": "Trust it first: a name it has proved it gets right (95% of the time on photos it didn't train on) is used without asking the AI. A photo where it has proved there is only a person or a car, with no animal, is not sent to the AI either. Priority, always-strict, long-absent and missing animals still go to the AI. The Detector tab shows which names it can be trusted with."
+          "detector_use": "Start by letting it name animals it has proved: right at least 95% of the time on photos it didn't train on. Priority, always-strict, long-absent and missing animals always go to the AI. Choose the last one only once the Detector tab shows 0 missed animals."
+        },
+        "sections": {
+          "fine_tuning": {
+            "name": "Fine tuning",
+            "data": {
+              "detector_min": "How sure it must be that an animal is there (0 to 1)"
+            },
+            "data_description": {
+              "detector_min": "Below this a photo counts as empty. Lower catches more animals but skips fewer empty photos. 0.2 is a good start."
+            }
+          },
+          "page": {
+            "name": "Settings on the detector's page",
+            "data": {
+              "page_settings": "Manage Neighborhood Watch from that page",
+              "page_password": "Password (optional)"
+            },
+            "data_description": {
+              "page_settings": "Cameras, animals, people, alerts and every other setting can then be changed on the vision page too. Without a password, anyone on your network who opens that page can change them. Home Assistant asks the page for changes; the page holds no sign-in to Home Assistant.",
+              "page_password": "Asked on the vision page before anything is shown. It travels over your own network unencrypted. Empty: no password."
+            }
+          }
         }
       },
       "catch_alls": {
@@ -551,6 +522,25 @@
           "pest_alert_at": "All cameras includes cameras added later. To leave one out, remove All cameras and pick the others. Empty: never.",
           "pest_critical_at": "Critical alerts ring through silent mode. Only while the Pests critical alerts switch (on the sidebar page's Animals tab, or on the Neighborhood Watch device; it starts off) is on. Empty: every camera in Alert at. Picking a camera here also alerts there."
         }
+      },
+      "alerts_menu": {
+        "title": "Alerts and people",
+        "menu_options": {
+          "people": "People: who gets alerts",
+          "alerts": "How alerts behave",
+          "pests": "Pests",
+          "catch_alls": "Other animals and motion",
+          "notifications": "Pictures away from home"
+        }
+      },
+      "ai_menu": {
+        "title": "AI and detector",
+        "menu_options": {
+          "models": "AI models",
+          "detector": "Local detector (optional)",
+          "training": "Saved photos",
+          "identification": "AI instructions"
+        }
       }
     },
     "error": {
@@ -616,10 +606,10 @@
                 "critical_at": "Critical alerts at"
               },
               "data_description": {
-                "priority": "The animal you'd hate to miss, e.g. a pet that goes outside. It always gets a second look, it's only confirmed when both AI models agree and see its coat, and it gets a Confirmed on camera sensor. Needs a Second opinion model (Configure → AI models); without one it is never confirmed.",
+                "priority": "The animal you'd hate to miss, e.g. a pet that goes outside. It always gets a second look, it's only confirmed when both AI models agree and see its coat, and it gets a Confirmed on camera sensor. Needs a Second opinion model (Configure → AI and detector → AI models); without one it is never confirmed.",
                 "pattern": "Priority animals only. Both AI models must report this pattern before it's confirmed. Leave Don't check if unsure: a wrong pick means it is never confirmed.",
                 "base": "Priority animals only. The tone covering more than half the body; small white paws, a chest or a bib don't make it White. Infrared shows tones, not colours (a ginger cat often looks grey). Leave Don't check if unsure.",
-                "always_strict": "For an animal that's easy to mix up with another (e.g. a neighbour's look-alike): it only counts when both AI models are sure it's this one. Animals not seen for a while, and new ones until they're first confirmed, get this automatically. Ignored for a priority animal, which is already checked more strictly. Needs a Second opinion model (Configure → AI models); without one it is never confirmed.",
+                "always_strict": "For an animal that's easy to mix up with another (e.g. a neighbour's look-alike): it only counts when both AI models are sure it's this one. Animals not seen for a while, and new ones until they're first confirmed, get this automatically. Ignored for a priority animal, which is already checked more strictly. Needs a Second opinion model (Configure → AI and detector → AI models); without one it is never confirmed.",
                 "alert_at": "Cameras where it alerts phones. Empty: no alerts (it's still tracked).",
                 "critical_at": "Critical alerts ring through silent mode. Only while this animal's Critical alerts switch (at the top of its page on the Neighborhood Watch sidebar page, or on its device; it starts off) is on. Empty: every camera in Alert at. Picking a camera here also alerts there. iPhone: allow Critical Alerts for the Home Assistant app in iOS Settings → Notifications."
               }
@@ -680,10 +670,10 @@
                 "critical_at": "Critical alerts at"
               },
               "data_description": {
-                "priority": "The animal you'd hate to miss, e.g. a pet that goes outside. It always gets a second look, it's only confirmed when both AI models agree and see its coat, and it gets a Confirmed on camera sensor. Needs a Second opinion model (Configure → AI models); without one it is never confirmed.",
+                "priority": "The animal you'd hate to miss, e.g. a pet that goes outside. It always gets a second look, it's only confirmed when both AI models agree and see its coat, and it gets a Confirmed on camera sensor. Needs a Second opinion model (Configure → AI and detector → AI models); without one it is never confirmed.",
                 "pattern": "Priority animals only. Both AI models must report this pattern before it's confirmed. Leave Don't check if unsure: a wrong pick means it is never confirmed.",
                 "base": "Priority animals only. The tone covering more than half the body; small white paws, a chest or a bib don't make it White. Infrared shows tones, not colours (a ginger cat often looks grey). Leave Don't check if unsure.",
-                "always_strict": "For an animal that's easy to mix up with another (e.g. a neighbour's look-alike): it only counts when both AI models are sure it's this one. Animals not seen for a while, and new ones until they're first confirmed, get this automatically. Ignored for a priority animal, which is already checked more strictly. Needs a Second opinion model (Configure → AI models); without one it is never confirmed.",
+                "always_strict": "For an animal that's easy to mix up with another (e.g. a neighbour's look-alike): it only counts when both AI models are sure it's this one. Animals not seen for a while, and new ones until they're first confirmed, get this automatically. Ignored for a priority animal, which is already checked more strictly. Needs a Second opinion model (Configure → AI and detector → AI models); without one it is never confirmed.",
                 "alert_at": "Cameras where it alerts phones. Empty: no alerts (it's still tracked).",
                 "critical_at": "Critical alerts ring through silent mode. Only while this animal's Critical alerts switch (at the top of its page on the Neighborhood Watch sidebar page, or on its device; it starts off) is on. Empty: every camera in Alert at. Picking a camera here also alerts there. iPhone: allow Critical Alerts for the Home Assistant app in iOS Settings → Notifications."
               }
@@ -713,7 +703,7 @@
         "name_letters": "Use at least one letter or number in the name.",
         "sprite_cats_only": "Card pictures are cats only. Clear Picture on the card and Advanced: custom card picture, or set Species to Cat.",
         "appearance_not_settings": "Use setting: value lines, e.g. fur: \"#d0813f\" and tabby: true. Leave it empty to use the picture picked above.",
-        "needs_second_opinion": "Priority and Always strict need a Second opinion model. Add one under Configure → AI models, or turn these off."
+        "needs_second_opinion": "Priority and Always strict need a Second opinion model. Add one under Configure → AI and detector → AI models, or turn these off."
       },
       "abort": {
         "reconfigure_successful": "[%key:common::config_flow::abort::reconfigure_successful%]"
@@ -721,6 +711,13 @@
     }
   },
   "selector": {
+    "early_alert": {
+      "options": {
+        "usual": "Only names it usually gets right (3 in 4 or better)",
+        "any": "Any name it guesses",
+        "off": "Off"
+      }
+    },
     "pattern": {
       "options": {
         "blotchy": "Blotchy (e.g. calico)",
@@ -742,12 +739,6 @@
         "auto": "Auto",
         "yes": "Yes",
         "no": "No"
-      }
-    },
-    "detector_mode": {
-      "options": {
-        "shadow": "Test only: ask the detector and compare with the AI, change nothing",
-        "skip_empty": "Skip empty frames: no AI check when the detector sees no animal (never in missing mode)"
       }
     },
     "confidence": {
@@ -806,11 +797,12 @@
         "persian": "Persian (white)"
       }
     },
-    "local_naming": {
+    "detector_use": {
       "options": {
-        "first": "Trust it first: no AI call for names it has proved it gets right",
-        "fill_in": "Only when no AI model answers",
-        "off": "Never"
+        "watch": "Only watch: record what it says, change nothing",
+        "backup": "Backup: use its names only when no AI answers",
+        "names": "Name animals it has proved: the AI looks at the rest",
+        "save": "Also skip the AI when it sees no animal"
       }
     }
   },
@@ -943,7 +935,7 @@
       "message": "Choose a camera or an animal for the note."
     },
     "no_detector": {
-      "message": "Set the local detector's address under Configure → Advanced → Local detector first."
+      "message": "Set the local detector's address under Configure → AI and detector → Local detector first."
     }
   },
   "services": {
@@ -1097,7 +1089,7 @@
   "issues": {
     "no_second_opinion": {
       "title": "Neighborhood Watch needs a Second opinion model",
-      "description": "No Second opinion model is set. Without one, priority animals are never confirmed, and an animal marked Always strict or not seen for a while is never counted again. Add a different model under Settings → Devices & services → Neighborhood Watch → Configure → AI models."
+      "description": "No Second opinion model is set. Without one, priority animals are never confirmed, and an animal marked Always strict or not seen for a while is never counted again. Add a different model under Settings → Devices & services → Neighborhood Watch → Configure → AI and detector → AI models."
     }
   }
 }

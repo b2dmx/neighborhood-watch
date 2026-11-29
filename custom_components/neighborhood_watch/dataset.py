@@ -216,6 +216,26 @@ def move_all(source: Path, target: Path) -> int:
     return moved
 
 
+def read_box(root: Path, day: str, sid: str, box: list[float] | None) -> bytes | None:
+    """The part of a saved photo inside a box (0-1: x1, y1, x2, y2) with a little around it."""
+    from PIL import Image  # noqa: PLC0415
+
+    frame = read_frame(root, day, sid)
+    try:
+        x1, y1, x2, y2 = (min(1.0, max(0.0, float(v))) for v in box)
+        with Image.open(BytesIO(frame)) as img:
+            pad_x, pad_y = (x2 - x1) * 0.1 * img.width, (y2 - y1) * 0.1 * img.height
+            area = (
+                max(0, int(x1 * img.width - pad_x)), max(0, int(y1 * img.height - pad_y)),
+                min(img.width, int(x2 * img.width + pad_x)), min(img.height, int(y2 * img.height + pad_y)),
+            )
+            out = BytesIO()
+            img.convert("RGB").crop(area).save(out, "JPEG", quality=92)
+    except Exception:  # noqa: BLE001 - no photo, an odd box or a bad image
+        return None
+    return out.getvalue()
+
+
 def read_crop(root: Path, day: str, sid: str) -> bytes | None:
     """The frame cropped to the animal (padded), or the whole frame when nobody says where
     it is. The local detector's box is used when it agrees with where the AI saw the animal

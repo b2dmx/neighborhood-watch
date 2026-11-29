@@ -53,6 +53,7 @@ from homeassistant.helpers.selector import (
     SelectSelectorMode,
     TextSelector,
     TextSelectorConfig,
+    TextSelectorType,
     TimeSelector,
 )
 from homeassistant.util import dt as dt_util, slugify
@@ -75,9 +76,12 @@ from .const import (
     CONF_DETECTOR_MIN,
     CONF_DETECTOR_MODE,
     CONF_LOCAL_NAMING,
-    LOCAL_NAMING_MODES,
+    LOCAL_FILL,
+    LOCAL_FIRST,
+    LOCAL_OFF,
     CONF_DETECTOR_URL,
-    DETECTOR_MODES,
+    DETECTOR_SHADOW,
+    DETECTOR_SKIP,
     CONF_DETER_LIGHTS,
     CONF_DETER_MINUTES,
     CONF_DETER_SOUND,
@@ -87,6 +91,11 @@ from .const import (
     DEFAULT_WILDLIFE_PICKS,
     CONF_INTERVAL,
     CONF_MIN_CONFIDENCE,
+    CONF_EARLY_ALERT,
+    CONF_HEDGE_SECONDS,
+    CONF_PAGE_PASSWORD,
+    CONF_PAGE_SETTINGS,
+    EARLY_ALERT_MODES,
     CONF_MISSING_ALERTS,
     CONF_MUTED,
     CONF_NOTIFY,
@@ -158,6 +167,7 @@ BINARY_SENSORS = EntitySelector(
 )
 LONG_TEXT = TextSelector(TextSelectorConfig(multiline=True))
 TEXT = TextSelector()
+PASSWORD = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
 TIME = TimeSelector()
 BOOL = BooleanSelector()
 PATTERN = SelectSelector(
@@ -214,6 +224,16 @@ ANIMAL_SECTIONS = ("looks", "rules", "last_seen")
 MODELS_SECTIONS = ("first_model_hours",)
 SCHEDULE_SECTIONS = ("more",)
 CATCH_ALL_SECTIONS = ("unknown", "other", "motion")  # pests have their own page
+DETECTOR_SECTIONS = ("fine_tuning", "page")
+# How much to rely on the local detector: choice -> (mode, use of its names).
+CONF_DETECTOR_USE = "detector_use"
+USE_SAVE = "save"
+DETECTOR_USES = {
+    "watch": (DETECTOR_SHADOW, LOCAL_OFF),
+    "backup": (DETECTOR_SHADOW, LOCAL_FILL),
+    "names": (DETECTOR_SHADOW, LOCAL_FIRST),
+    USE_SAVE: (DETECTOR_SKIP, LOCAL_FIRST),
+}
 
 
 def _section(fields: dict[Any, Any], collapsed: bool = True) -> section:
@@ -296,15 +316,33 @@ def _pick(values: list[str], names: list[str]) -> list[str]:
     return [by_key.get(v.lower(), v) for v in values]
 
 
+def _detector_use(values: Mapping[str, Any]) -> str:
+    """The one choice shown for the two stored settings."""
+    if values.get(CONF_DETECTOR_MODE) == DETECTOR_SKIP:
+        return USE_SAVE
+    naming = values.get(CONF_LOCAL_NAMING, LOCAL_FIRST)
+    return next(use for use, (mode, name) in DETECTOR_USES.items() if mode == DETECTOR_SHADOW and name == naming)
+
+
+def _detector_use_data(choice: str, values: Mapping[str, Any]) -> dict[str, str]:
+    """The stored settings for a choice. Leaving the choice as it was changes neither (an
+    older mix of the two stays as it is)."""
+    if choice == _detector_use(values):
+        return {}
+    mode, naming = DETECTOR_USES[choice]
+    return {CONF_DETECTOR_MODE: mode, CONF_LOCAL_NAMING: naming}
+
+
 def _models_schema(values: Mapping[str, Any], onboarding: bool = False) -> vol.Schema:
     """Onboarding asks only for the two lists; paid models and the first model's hours
-    keep their defaults until Configure → AI models."""
+    keep their defaults until Configure → AI and detector → AI models."""
     fields: dict[Any, Any] = {
         vol.Required(CONF_FIRST_LOOK, default=values.get(CONF_FIRST_LOOK, [])): AI_MODELS,
         vol.Optional(CONF_SECOND_OPINION, default=values.get(CONF_SECOND_OPINION, [])): AI_MODELS,
     }
     if not onboarding:
         fields[vol.Optional(CONF_PAID, default=values.get(CONF_PAID, []))] = AI_MODELS
+        fields[vol.Required(CONF_HEDGE_SECONDS, default=values.get(CONF_HEDGE_SECONDS, 10))] = _number(0, 25, "s")
         fields[vol.Required("first_model_hours", default={})] = _section(
             {
                 vol.Optional(
@@ -665,18 +703,14 @@ class NeighborhoodWatchConfigFlow(ConfigFlow, domain=DOMAIN):
             errors = _validate_models(user_input)
             if not errors:
                 self._options.update(user_input)
-                return await self.async_step_schedule()
+                # Watch hours and pests start at their usual values; both are in Configure.
+                self._options[CONF_PESTS] = list(DEFAULT_WILDLIFE_PICKS)
+                return await self.async_step_cameras()
         return self.async_show_form(
             step_id="user",
             data_schema=_models_schema(user_input or self._options, onboarding=True),
             errors=errors,
         )
-
-    async def async_step_schedule(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        if user_input is not None:
-            self._options.update(_flatten(user_input, SCHEDULE_SECTIONS))
-            return await self.async_step_wildlife()
-        return self.async_show_form(step_id="schedule", data_schema=_schedule_schema(self._options))
 
     async def async_step_cameras(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
@@ -726,19 +760,9 @@ class NeighborhoodWatchConfigFlow(ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
-    async def async_step_wildlife(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Which animals are pests. Every other animal is tracked as wildlife without setup."""
-        if user_input is not None:
-            self._options[CONF_PESTS] = [p.strip().title() for p in user_input.get(CONF_PESTS, []) if p.strip()]
-            return await self.async_step_cameras()
-        return self.async_show_form(
-            step_id="wildlife",
-            data_schema=vol.Schema({vol.Optional(CONF_PESTS, default=DEFAULT_WILDLIFE_PICKS): PESTS}),
-        )
-
     async def async_step_people(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Phones that get alerts. Quiet zones and sounds are set per person later, under
-        Configure → People."""
+        Configure → Alerts and people → People."""
         phones = [s for s in _notify_services(self.hass) if s.startswith("mobile_app_")]
         self._phones_found = bool(phones)
         names = _phone_names(self.hass)
@@ -836,13 +860,13 @@ class NeighborhoodWatchConfigFlow(ConfigFlow, domain=DOMAIN):
             notes.append(
                 ("Nobody was picked to get alerts." if self._phones_found else
                  "No phones with the Home Assistant app were found, so nobody gets alerts yet.")
-                + " Add people later under Configure → People."
+                + " Add people later under Configure → Alerts and people → People."
             )
         if not self._options.get(CONF_SECOND_OPINION):
             notes.append(
                 "No Second opinion model was picked. Without one, priority and Always strict animals are "
                 "never confirmed, and a new animal or one not seen for a while is never counted. Add one "
-                "later under Configure → AI models."
+                "later under Configure → AI and detector → AI models."
             )
         return {"count": str(len(self._animals)), "notes": " ".join(notes)}
 
@@ -875,24 +899,21 @@ class WatchOptionsFlow(OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         return self.async_show_menu(
             step_id="init",
-            menu_options=[
-                "cameras",
-                "schedule",
-                "pests",
-                "catch_alls",
-                "people",
-                "alerts",
-                "notifications",
-                "models",
-                "advanced",
-            ],
+            menu_options=["cameras", "schedule", "alerts_menu", "ai_menu"],
         )
 
-    async def async_step_advanced(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Settings most people never need to change."""
+    async def async_step_alerts_menu(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Who hears about what."""
         return self.async_show_menu(
-            step_id="advanced",
-            menu_options=["identification", "training", "detector"],
+            step_id="alerts_menu",
+            menu_options=["people", "alerts", "pests", "catch_alls", "notifications"],
+        )
+
+    async def async_step_ai_menu(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """What looks at the photos, and what is kept of them."""
+        return self.async_show_menu(
+            step_id="ai_menu",
+            menu_options=["models", "detector", "training", "identification"],
         )
 
     # --- cameras -------------------------------------------------------------------------
@@ -1126,6 +1147,9 @@ class WatchOptionsFlow(OptionsFlow):
                 {
                     vol.Required(CONF_ALERTS, default=values[CONF_ALERTS]): BOOL,
                     vol.Required(CONF_MIN_CONFIDENCE, default=values[CONF_MIN_CONFIDENCE]): CONFIDENCE,
+                    vol.Required(CONF_EARLY_ALERT, default=values[CONF_EARLY_ALERT]): SelectSelector(
+                        SelectSelectorConfig(options=EARLY_ALERT_MODES, translation_key="early_alert")
+                    ),
                     vol.Required(CONF_BUTTONS, default=values[CONF_BUTTONS]): BOOL,
                     vol.Optional(
                         CONF_REVIEW_PAGE, description={"suggested_value": values.get(CONF_REVIEW_PAGE) or ""}
@@ -1196,6 +1220,12 @@ class WatchOptionsFlow(OptionsFlow):
     async def async_step_detector(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
+            sections = user_input
+            user_input = _flatten(user_input, DETECTOR_SECTIONS)
+            if "page" in sections:  # the password field left empty: no password
+                user_input.setdefault(CONF_PAGE_PASSWORD, "")
+            if choice := user_input.pop(CONF_DETECTOR_USE, None):
+                user_input.update(_detector_use_data(choice, self._values))
             url = (user_input.get(CONF_DETECTOR_URL) or "").strip().rstrip("/")
             user_input[CONF_DETECTOR_URL] = url
             # Only a changed address is checked: saving the mode alone works while it's down.
@@ -1213,14 +1243,24 @@ class WatchOptionsFlow(OptionsFlow):
                     vol.Optional(
                         CONF_DETECTOR_URL, description={"suggested_value": values[CONF_DETECTOR_URL] or None}
                     ): TEXT,
-                    vol.Required(CONF_DETECTOR_MODE, default=values[CONF_DETECTOR_MODE]): SelectSelector(
-                        SelectSelectorConfig(options=DETECTOR_MODES, translation_key="detector_mode")
+                    vol.Required(CONF_DETECTOR_USE, default=_detector_use(values)): SelectSelector(
+                        SelectSelectorConfig(options=list(DETECTOR_USES), translation_key="detector_use")
                     ),
-                    vol.Required(CONF_DETECTOR_MIN, default=values[CONF_DETECTOR_MIN]): NumberSelector(
-                        NumberSelectorConfig(min=0.05, max=0.9, step=0.05, mode=NumberSelectorMode.BOX)
+                    vol.Required("page", default={}): _section(
+                        {
+                            vol.Required(CONF_PAGE_SETTINGS, default=values[CONF_PAGE_SETTINGS]): BOOL,
+                            vol.Optional(
+                                CONF_PAGE_PASSWORD,
+                                description={"suggested_value": values[CONF_PAGE_PASSWORD] or None},
+                            ): PASSWORD,
+                        }
                     ),
-                    vol.Required(CONF_LOCAL_NAMING, default=values[CONF_LOCAL_NAMING]): SelectSelector(
-                        SelectSelectorConfig(options=LOCAL_NAMING_MODES, translation_key="local_naming")
+                    vol.Required("fine_tuning", default={}): _section(
+                        {
+                            vol.Required(CONF_DETECTOR_MIN, default=values[CONF_DETECTOR_MIN]): NumberSelector(
+                                NumberSelectorConfig(min=0.05, max=0.9, step=0.05, mode=NumberSelectorMode.BOX)
+                            )
+                        }
                     ),
                 }
             ),

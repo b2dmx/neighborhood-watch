@@ -159,13 +159,6 @@ class Detector:
             self._model = (compiled, compiled.output(0))
         return self._model
 
-    def unload_if_idle(self, idle: float) -> bool:
-        with self.lock:
-            if self._model is not None and time.monotonic() - self.last_used > idle:
-                self._model = None
-                return True
-        return False
-
     def letterbox(self, img: Image.Image) -> tuple[np.ndarray, float, int, int]:
         """Scale to fit size x size keeping the aspect, pad with grey (as YOLO was trained)."""
         size = self.size

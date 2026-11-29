@@ -13,6 +13,7 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
 
+from custom_components.neighborhood_watch.const import DEFAULT_WILDLIFE_PICKS
 from custom_components.neighborhood_watch.const import DOMAIN
 from custom_components.neighborhood_watch.logic import DEFAULT_INSTRUCTIONS
 
@@ -64,20 +65,7 @@ async def test_onboarding_creates_cameras_and_animals(hass: HomeAssistant, ready
         result["flow_id"],
         {"first_look": ["ai_task.gemini"], "second_opinion": ["ai_task.gemini_pro"]},
     )
-    assert result["step_id"] == "schedule"
-    assert {str(k) for k in result["data_schema"].schema} >= {"night_start", "more"}
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"],
-        {
-            "night_start": "20:00:00",
-            "night_end": "08:00:00",
-            "use_dark": True,
-            "more": {"summary_time": "08:05:00", "on_camera_minutes": 10},
-        },
-    )
-    assert result["step_id"] == "wildlife"
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"pests": ["Raccoon", "skunk"]})
-    assert result["step_id"] == "cameras"
+    assert result["step_id"] == "cameras"  # watch hours and pests start at their usual values
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {"cameras": ["camera.backyard_cam_high_resolution_channel"]}
     )
@@ -144,13 +132,12 @@ async def test_onboarding_creates_cameras_and_animals(hass: HomeAssistant, ready
     assert result["type"] is FlowResultType.CREATE_ENTRY
     entry = result["result"]
     assert entry.options["first_look"] == ["ai_task.gemini"]
-    assert entry.options["summary_time"] == "08:05:00" and "more" not in entry.options  # stored flat
     assert entry.options["instructions"] == ""  # the built-in instructions, following updates
     assert entry.options["paid_models"] == [] and entry.options["main_start"] == ""  # defaults
     subs = sorted((s.subentry_type, s.title) for s in entry.subentries.values())
     # Only animals are pages; cameras and people live in the options, pests are a list.
     assert subs == [("animal", "Luna"), ("animal", "Pepper")]
-    assert entry.options["pests"] == ["Raccoon", "Skunk"]
+    assert entry.options["pests"] == list(DEFAULT_WILDLIFE_PICKS)
     (garage,) = entry.options["cameras"].values()
     assert garage["slug"] == "garage" and garage["name"] == "Garage"
     assert garage["camera"] == "camera.backyard_cam_high_resolution_channel"
@@ -174,13 +161,6 @@ async def test_onboarding_without_ai_task_aborts(hass: HomeAssistant, ready):
 async def test_onboarding_can_skip_cameras_and_animals(hass: HomeAssistant, ready):
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"first_look": ["ai_task.gemini"]})
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"],
-        {"night_start": "20:00:00", "night_end": "08:00:00", "use_dark": True,
-         "more": {"summary_time": "08:05:00", "on_camera_minutes": 10}},
-    )
-    assert result["step_id"] == "wildlife"
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"pests": []})
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"cameras": []})
     assert result["step_id"] == "animal"
     assert "No cameras were picked" in result["description_placeholders"]["notes"]
@@ -196,12 +176,6 @@ async def test_onboarding_can_skip_cameras_and_animals(hass: HomeAssistant, read
 async def test_onboarding_can_skip_a_camera_picked_by_mistake(hass: HomeAssistant, ready):
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"first_look": ["ai_task.gemini"]})
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"],
-        {"night_start": "20:00:00", "night_end": "08:00:00", "use_dark": True,
-         "more": {"summary_time": "08:05:00", "on_camera_minutes": 10}},
-    )
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"pests": []})
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {"cameras": ["camera.backyard_cam_high_resolution_channel"]}
     )
@@ -242,13 +216,16 @@ def _entry(hass: HomeAssistant) -> MockConfigEntry:
     return entry
 
 
-ADVANCED = {"identification", "training", "detector"}
+MENUS = {
+    "alerts_menu": {"people", "alerts", "pests", "catch_alls", "notifications"},
+    "ai_menu": {"models", "detector", "training", "identification"},
+}
 
 
 async def _options(hass: HomeAssistant, entry, step: str):
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    if step in ADVANCED:  # these sit in the Advanced submenu
-        result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "advanced"})
+    if menu := next((m for m, steps in MENUS.items() if step in steps), None):  # in a submenu
+        result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": menu})
         assert result["type"] is FlowResultType.MENU
     return await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": step})
 
@@ -408,19 +385,16 @@ async def test_add_and_edit_person(hass: HomeAssistant, ready):
 
 async def test_options_alerts_and_training(hass: HomeAssistant, ready, tmp_path):
     entry = _entry(hass)
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "alerts"})
+    result = await _options(hass, entry, "alerts")
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"alerts": False, "min_confidence": "high", "correction_buttons": True}
     )
     assert entry.options["alerts"] is False and entry.options["min_confidence"] == "high"
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "pests"})
+    result = await _options(hass, entry, "pests")
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"pests": ["Raccoon"], "pest_alert_at": ["garage"], "pest_critical_at": []}
     )
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "catch_alls"})
+    result = await _options(hass, entry, "catch_alls")
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {"unknown": {"unknown_alert_at": ["*"], "unknown_critical_at": []},
@@ -456,11 +430,6 @@ async def test_onboarding_people_step_lists_phones(hass: HomeAssistant, ready):
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
     # API callers may leave a form's sections out: they get the sections' defaults.
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"first_look": ["ai_task.gemini"]})
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"],
-        {"night_start": "20:00:00", "night_end": "08:00:00", "use_dark": True, "watch_always": False},
-    )
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"pests": ["Raccoon"]})
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"cameras": []})
     assert result["step_id"] == "people"
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"phones": ["mobile_app_sams_phone"]})
@@ -473,15 +442,14 @@ async def test_onboarding_people_step_lists_phones(hass: HomeAssistant, ready):
     assert (sam["name"], sam["notify_service"]) == ("Sams Phone", "mobile_app_sams_phone")
 
 
-async def test_configure_menu_puts_the_advanced_pages_in_a_submenu(hass: HomeAssistant, ready):
+async def test_the_configure_menu_is_four_choices(hass: HomeAssistant, ready):
     entry = _entry(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    assert result["menu_options"] == [
-        "cameras", "schedule", "pests", "catch_alls", "people", "alerts", "notifications", "models", "advanced",
-    ]
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "advanced"})
-    assert result["type"] is FlowResultType.MENU and result["step_id"] == "advanced"
-    assert result["menu_options"] == ["identification", "training", "detector"]
+    assert result["menu_options"] == ["cameras", "schedule", "alerts_menu", "ai_menu"]
+    for menu, steps in MENUS.items():
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": menu})
+        assert result["type"] is FlowResultType.MENU and set(result["menu_options"]) == steps
 
 
 async def test_options_models_keeps_the_hours_flat(hass: HomeAssistant, ready):
@@ -554,12 +522,6 @@ async def test_onboarding_lists_phones_by_device_name(hass: HomeAssistant, ready
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {"first_look": ["ai_task.gemini"]}
     )
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"],
-        {"night_start": "20:00:00", "night_end": "08:00:00", "use_dark": True,
-         "more": {"summary_time": "08:05:00", "on_camera_minutes": 10}},
-    )
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"pests": []})
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"cameras": []})
     assert result["step_id"] == "people"
     key = next(k for k in result["data_schema"].schema if str(k) == "phones")
@@ -768,7 +730,7 @@ async def test_a_camera_moved_to_another_entity_gets_that_ones_sensors(hass: Hom
 
 async def test_detector_address_is_checked(hass: HomeAssistant, ready, aioclient_mock):
     entry = _entry(hass)
-    form = {"detector_mode": "shadow", "detector_min": 0.2}
+    form = {"detector_use": "names", "fine_tuning": {"detector_min": 0.2}}
     aioclient_mock.get("http://nas.local:8765/health", json={"ok": True})
     aioclient_mock.get("http://offline:8765/health", exc=TimeoutError())
     aioclient_mock.get("http://wrong:8765/health", status=404)
@@ -784,3 +746,29 @@ async def test_detector_address_is_checked(hass: HomeAssistant, ready, aioclient
     result = await _options(hass, entry, "detector")
     result = await hass.config_entries.options.async_configure(result["flow_id"], {**form, "detector_url": ""})
     assert result["type"] is FlowResultType.CREATE_ENTRY and entry.options["detector_url"] == ""
+
+
+@pytest.mark.parametrize(
+    ("before", "choice", "after"),
+    [
+        (("shadow", "first"), "watch", ("shadow", "off")),
+        (("shadow", "first"), "backup", ("shadow", "fill_in")),
+        (("shadow", "off"), "names", ("shadow", "first")),
+        (("shadow", "first"), "save", ("skip_empty", "first")),
+        (("skip_empty", "fill_in"), "save", ("skip_empty", "fill_in")),  # left as it was: unchanged
+        (("skip_empty", "first"), "names", ("shadow", "first")),
+    ],
+)
+async def test_one_detector_choice_sets_both_settings(hass: HomeAssistant, ready, before, choice, after):
+    entry = _entry(hass)
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "detector_mode": before[0], "local_naming": before[1]}
+    )
+    result = await _options(hass, entry, "detector")
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"detector_use": choice, "fine_tuning": {"detector_min": 0.3}}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert (entry.options["detector_mode"], entry.options["local_naming"]) == after
+    assert entry.options["detector_min"] == 0.3
+    assert "detector_use" not in entry.options and "fine_tuning" not in entry.options

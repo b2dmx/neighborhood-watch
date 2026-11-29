@@ -115,6 +115,22 @@
   .need-of { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px 0; border-top: 1px solid var(--line); }
   .need-of > div { flex: 1 1 240px; }
   .need-of .ok { color: var(--good); }
+  .ref-grid .ph[aria-pressed="true"] { outline: 3px solid var(--accent); outline-offset: -3px; }
+  .ref-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+  .ref-grid .ph img { object-fit: contain; }
+  #ref-use { margin-left: auto; }
+  #home h3 { margin-top: 16px; }
+  #home .field { display: flex; flex-direction: column; gap: 4px; margin-top: 14px; align-items: flex-start; }
+  #home .field > input:not([type=checkbox]), #home .field > textarea, #home .field > select { width: 100%; box-sizing: border-box; }
+  #home input:not([type=checkbox]), #home textarea, #home select { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 4px; padding: 8px 12px; min-height: 48px; }
+  #home .picks { display: flex; flex-direction: column; gap: 2px; width: 100%; }
+  #home .chk { min-height: 40px; overflow-wrap: anywhere; }
+  #home .choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  #home .line { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+  #home .line > span { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  #home .fold { margin-top: 16px; width: 100%; }
+  #home .fold summary { cursor: pointer; min-height: 40px; display: list-item; align-content: center; }
+  #home .row.end { justify-content: flex-end; margin-top: 16px; }
   .group-of { margin-top: 18px; }
   .group-of .photo-grid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
   .group-of .ph.off img { opacity: .3; }
@@ -171,6 +187,15 @@
     <div id="needs"></div>
   </section>
 
+  <section class="card" id="ref-card" hidden>
+    <h2>Reference photos</h2>
+    <div class="hint" style="margin: -6px 0 6px">The AI compares each camera photo with these. Pick one clear photo of each of your animals: these are its largest and sharpest answered ones. It replaces the one it has.</div>
+    <div class="row"><select id="ref-name" aria-label="Animal"></select><button class="quiet" id="ref-show">Show its best photos</button></div>
+    <div class="photo-grid ref-grid" id="ref-grid"></div>
+    <div class="row" style="justify-content: space-between"><span class="hint" id="ref-state"></span><button id="ref-use" hidden disabled>Use as reference photo</button></div>
+    <div class="error" id="ref-error" hidden></div>
+  </section>
+
   <section class="card" id="photos-card">
     <h2>Photos</h2>
     <div class="hint" style="margin: -6px 0 6px">Draw a box around what is there and say what it is. A box you draw is what the detector learns from first. Boxes and names go to Home Assistant, which applies them like an answer in its own card (within a minute).</div>
@@ -192,6 +217,11 @@
     <div class="hint" id="g-state"></div>
     <div id="g-list"></div>
     <div class="error" id="g-error" hidden></div>
+  </section>
+
+  <section class="card">
+    <h2>Home Assistant settings</h2>
+    <div id="home"></div>
   </section>
 
   <section class="card">
@@ -355,7 +385,7 @@ async function refresh() {
     $("bar").hidden = done === null;
     if (done !== null) $("bar").firstElementChild.style.width = `${Math.round(done * 100)}%`;
     $("train").disabled = running || busy || !t.dataset;
-    $("train").title = t.dataset ? "" : "The vision service can't see your saved photos. In its compose file, mount the folder set in Neighborhood Watch under Configure → Advanced → Saved photos at /dataset.";
+    $("train").title = t.dataset ? "" : "The vision service can't see your saved photos. In its compose file, mount the folder set in Neighborhood Watch under Configure → AI and detector → Saved photos at /dataset.";
     $("stop").hidden = !running;
     $("stop").disabled = busy || t.stopping;
     undoRound = !running && t.undo ? t.undo.round : null;
@@ -451,6 +481,7 @@ async function loadNames() {
     const d = await api("photos/names");
     Object.assign(ph, { names: d.names, choices: d.choices, reasons: d.reasons });
     showNeeds();
+    showReferenceNames();
     const keep = $("ph-name").value;
     $("ph-name").innerHTML = `<option value="">All photos</option><option value="(unanswered)">Not answered yet</option>` +
       d.names.map((n) => `<option value="${esc(n.name)}">${esc(n.name)} · ${n.answered}${n.answered > n.boxed && !isUnknown(n.name) ? ` (${n.answered - n.boxed} need a box)` : ""}</option>`).join("");
@@ -682,6 +713,68 @@ $("needs").addEventListener("click", async (e) => {
   $("photos-card").scrollIntoView({ behavior: "smooth" });
 });
 
+// ---- Reference photos: pick one of an animal's clearest photos ----------------------------
+let refFound = [], refPicked = -1;
+
+function showReferenceNames() {
+  const names = ph.names.filter((n) => !isUnknown(n.name));
+  const keep = $("ref-name").value;
+  $("ref-name").innerHTML = names.map((n) => `<option value="${esc(n.name)}">${esc(n.name)}</option>`).join("");
+  if (keep) $("ref-name").value = keep;
+  $("ref-card").hidden = !names.length;
+}
+
+function refClear(say) {
+  refFound = [];
+  refPicked = -1;
+  $("ref-grid").innerHTML = "";
+  $("ref-use").hidden = true;
+  $("ref-state").textContent = say;
+  $("ref-error").hidden = true;
+}
+
+function refError(err) {
+  $("ref-error").textContent = err.message;
+  $("ref-error").hidden = false;
+}
+
+$("ref-name").addEventListener("change", () => refClear(""));
+$("ref-show").addEventListener("click", async () => {
+  const name = $("ref-name").value;
+  refClear("Looking…");
+  try {
+    const d = await api(`reference/candidates?name=${encodeURIComponent(name)}`);
+    if ($("ref-name").value !== name) return;
+    refFound = d.photos;
+    $("ref-grid").innerHTML = refFound.map((p, i) => `<button class="ph" data-i="${i}" aria-pressed="false" aria-label="Photo ${i + 1} of ${refFound.length}"><img alt="" src="reference/crop/${encodeURIComponent(p.day)}/${encodeURIComponent(p.id)}"></button>`).join("");
+    $("ref-use").hidden = !refFound.length;
+    $("ref-use").disabled = true;
+    $("ref-state").textContent = refFound.length ? "Tap the one that shows it best." : "No answered photos with the animal marked yet.";
+  } catch (err) {
+    refClear("");
+    refError(err);
+  }
+});
+$("ref-grid").addEventListener("click", (e) => {
+  const b = e.target.closest(".ph");
+  if (!b) return;
+  refPicked = Number(b.dataset.i);
+  for (const other of $("ref-grid").children) other.setAttribute("aria-pressed", String(other === b));
+  $("ref-use").disabled = false;
+});
+$("ref-use").addEventListener("click", async () => {
+  const p = refFound[refPicked], name = $("ref-name").value;
+  if (!p) return;
+  $("ref-use").disabled = true;
+  try {
+    await api("marks", { day: p.day, id: p.id, reference: name, reference_box: p.box });
+    $("ref-state").textContent = `Sent: Home Assistant makes it ${name}'s reference photo within a minute.`;
+  } catch (err) {
+    refError(err);
+    $("ref-use").disabled = false;
+  }
+});
+
 // ---- Repeat visitors: unknown animals that look alike -------------------------------------
 const GROUP_SHOWN = 12;
 let gTimer = 0, gShown = "", gGroups = [];
@@ -768,5 +861,6 @@ loadGroups();
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 refresh();
 </script>
+<script type="module" src="home-ui.js"></script>
 </body>
 </html>

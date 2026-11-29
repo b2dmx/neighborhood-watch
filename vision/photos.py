@@ -10,13 +10,14 @@ standard library and Pillow, so it can be tested on its own.
 
 from __future__ import annotations
 
+from io import BytesIO
 import json
 from pathlib import Path
 import re
 import threading
 import time
 
-from PIL import Image
+from PIL import Image, ImageFilter, ImageStat
 
 # What a photo with no animal can show (the same list as the Home Assistant side, const.py
 # EMPTY_REASONS: a test keeps the two equal).
@@ -58,6 +59,31 @@ def _box(value) -> list[float] | None:
         except (TypeError, ValueError):
             return None
     return None
+
+
+def animal_box(meta: dict) -> list[float] | None:
+    """Where the animal is (0-1): drawn by you, else the detector's, else the AI's."""
+    if box := _box(meta.get("user_box")):
+        return box
+    detector = meta.get("detector") or {}
+    size, boxes = detector.get("size") or [], detector.get("boxes") or []
+    if len(size) == 2 and all(size) and boxes and (box := _box(boxes[0].get("box"))):
+        return [box[0] / size[0], box[1] / size[1], box[2] / size[0], box[3] / size[1]]
+    return _box(meta.get("ai_box"))
+
+
+def cut_out(jpg: Path, box: list[float]) -> Image.Image | None:
+    """The animal with a little around it."""
+    with Image.open(jpg) as im:
+        w, h = im.size
+        pad_x, pad_y = (box[2] - box[0]) * 0.1, (box[3] - box[1]) * 0.1
+        area = (
+            max(0, round((box[0] - pad_x) * w)), max(0, round((box[1] - pad_y) * h)),
+            min(w, round((box[2] + pad_x) * w)), min(h, round((box[3] + pad_y) * h)),
+        )
+        if area[2] - area[0] < 24 or area[3] - area[1] < 24:
+            return None
+        return im.convert("RGB").crop(area)
 
 
 class Photos:
@@ -132,6 +158,53 @@ class Photos:
         ]
         return {"total": len(rows), "items": rows[offset: offset + limit]}
 
+    def best(self, name: str, limit: int = 8) -> list[dict]:
+        """An animal's clearest answered photos: big, sharp and neither black nor washed out."""
+        wanted = name.strip().lower()
+        sized = []
+        for r in [r for r in self.rows() if r["answered"] and r["name"].lower() == wanted][:400]:
+            meta = read_record(self.root / r["day"] / f"{r['id']}.json")
+            jpg = self.jpg(r["day"], r["id"])
+            box = animal_box(meta or {})
+            if jpg is None or box is None:
+                continue
+            try:
+                with Image.open(jpg) as im:  # the size only: the picture isn't decoded
+                    pixels = (box[2] - box[0]) * im.width * (box[3] - box[1]) * im.height
+            except OSError:
+                continue
+            sized.append((pixels, r, jpg, box))
+        scored = []
+        for pixels, r, jpg, box in sorted(sized, key=lambda s: -s[0])[: limit * 5]:
+            try:
+                crop = cut_out(jpg, box)
+            except OSError:
+                continue
+            if crop is None:
+                continue
+            grey = crop.convert("L").resize((128, 128))
+            light = ImageStat.Stat(grey).mean[0]
+            edges = ImageStat.Stat(grey.filter(ImageFilter.FIND_EDGES).crop((1, 1, 127, 127))).stddev[0]
+            exposed = max(0.1, 1 - abs(light - 118) / 140)
+            scored.append((edges * exposed * pixels**0.5, {"day": r["day"], "id": r["id"], "box": box}))
+        return [item for _score, item in sorted(scored, key=lambda s: -s[0])[:limit]]
+
+    def cut(self, day: str, sid: str) -> bytes | None:
+        jpg = self.jpg(day, sid)
+        box = animal_box(read_record(self.root / day / f"{sid}.json") or {}) if jpg else None
+        if jpg is None or box is None:
+            return None
+        try:
+            crop = cut_out(jpg, box)
+        except OSError:
+            return None
+        if crop is None:
+            return None
+        crop.thumbnail((640, 640))
+        out = BytesIO()
+        crop.save(out, "JPEG", quality=88)
+        return out.getvalue()
+
     def jpg(self, day: str, sid: str) -> Path | None:
         if not (safe(day) and safe(sid)):
             return None
@@ -176,7 +249,10 @@ class Inbox:
         tmp.write_text(json.dumps(data), encoding="utf-8")
         tmp.replace(self.path)
 
-    def add(self, day: str, sid: str, box=None, clear_box: bool = False, answer: str | None = None) -> dict:
+    def add(
+        self, day: str, sid: str, box=None, clear_box: bool = False, answer: str | None = None,
+        reference: str | None = None, reference_box=None,
+    ) -> dict:
         """A box and/or a name for a photo; a later one for the same photo adds to it."""
         if not (safe(day) and safe(sid)):
             raise ValueError("not a photo")
@@ -190,7 +266,10 @@ class Inbox:
             if item_box[2] - item_box[0] < 0.005 or item_box[3] - item_box[1] < 0.005:
                 raise ValueError("that box has no area")
         answer = (answer or "").strip() or None
-        if not (item_box or clear_box or answer):
+        reference = str(reference or "").strip() or None
+        if reference and _box(reference_box) is None:
+            raise ValueError("a reference photo needs a box")
+        if not (item_box or clear_box or answer or reference):
             raise ValueError("nothing to save")
         with self._lock:
             data = self._load()
@@ -202,6 +281,8 @@ class Inbox:
                 item["box"], item["clear_box"] = None, True
             if answer:
                 item["answer"] = answer
+            if reference:
+                item["reference"], item["reference_box"] = reference, _box(reference_box)
             item["time"] = time.time()
             data[sid] = item
             self._store(data)

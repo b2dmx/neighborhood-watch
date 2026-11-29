@@ -672,6 +672,11 @@ async def health(_request: web.Request) -> web.Response:
             "sure": info.get("sure", {}),
             # People and vehicles: from which score a photo with no animal found really had none.
             "clear": info.get("clear", {}),
+            # Per name, [right, test photos] from the round that made the model.
+            "accuracy": {
+                name: [score.get("right", 0), score.get("photos", 0)]
+                for name, score in (info.get("per_name") or {}).items()
+            },
             "loaded": _det.loaded,  # the detector process is running (it stops when idle)
             "training": training_running(),
             "available": info.get("available", []),  # what OpenVINO can use here (CPU, GPU, NPU)
@@ -796,6 +801,21 @@ async def photo_file(request: web.Request) -> web.StreamResponse:
     return web.FileResponse(path, headers={"Cache-Control": "private, max-age=3600"})
 
 
+async def reference_candidates(request: web.Request) -> web.Response:
+    """The clearest answered photos of one animal, to pick its reference photo from."""
+    name = request.query.get("name", "")
+    found = await asyncio.get_running_loop().run_in_executor(None, PHOTOS.best, name)
+    return web.json_response({"photos": found})
+
+
+async def reference_crop(request: web.Request) -> web.Response:
+    day, sid = request.match_info["day"], request.match_info["id"]
+    body = await asyncio.get_running_loop().run_in_executor(None, PHOTOS.cut, day, sid)
+    if body is None:
+        return web.json_response({"error": "no such photo"}, status=404)
+    return web.Response(body=body, content_type="image/jpeg", headers={"Cache-Control": "private, max-age=600"})
+
+
 async def marks_add(request: web.Request) -> web.Response:
     """A box and/or a name for a photo, kept until Home Assistant has applied it."""
     try:
@@ -804,7 +824,7 @@ async def marks_add(request: web.Request) -> web.Response:
             raise ValueError("send an object")
         item = INBOX.add(
             str(body.get("day", "")), str(body.get("id", "")), body.get("box"),
-            bool(body.get("clear_box")), body.get("answer"),
+            bool(body.get("clear_box")), body.get("answer"), body.get("reference"), body.get("reference_box"),
         )
     except ValueError as err:
         return web.json_response({"error": str(err)}, status=400)
@@ -833,6 +853,11 @@ async def ui_page(_request: web.Request) -> web.Response:
 async def ui_shared(_request: web.Request) -> web.Response:
     """The wording this page shares with the Detector tab in Home Assistant."""
     return web.FileResponse(UI_DIR / "detector-ui.js", headers={"Cache-Control": "no-cache"})
+
+
+async def ui_home(_request: web.Request) -> web.Response:
+    """Home Assistant's settings, drawn on this page."""
+    return web.FileResponse(UI_DIR / "home-ui.js", headers={"Cache-Control": "no-cache"})
 
 
 async def ui_font(_request: web.Request) -> web.Response:
@@ -956,7 +981,10 @@ async def scan_report(request: web.Request) -> web.Response:
 
 
 def make_app() -> web.Application:
+    import home  # noqa: PLC0415
+
     app = web.Application(client_max_size=32 * 1024 * 1024)
+    app.add_routes(home.routes(home.Home(WORK / "home.json")))
     app.add_routes(
         [
             web.get("/health", health),
@@ -973,6 +1001,8 @@ def make_app() -> web.Application:
             web.get("/photos", photos_list),
             web.get("/photos/names", photos_names),
             web.get("/photo/{day}/{id}", photo_file),
+            web.get("/reference/candidates", reference_candidates),
+            web.get("/reference/crop/{day}/{id}", reference_crop),
             web.post("/marks", marks_add),
             web.get("/inbox", inbox_get),
             web.post("/inbox/ack", inbox_ack),
@@ -982,6 +1012,7 @@ def make_app() -> web.Application:
             web.post("/settings", settings_set),
             web.get("/", ui_page),
             web.get("/detector-ui.js", ui_shared),
+            web.get("/home-ui.js", ui_home),
             web.get("/GoogleSans.woff2", ui_font),
         ]
     )

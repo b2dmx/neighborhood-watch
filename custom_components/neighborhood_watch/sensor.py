@@ -122,7 +122,7 @@ class LastSighting(WatchEntity, SensorEntity):
 
 class AiCalls(WatchEntity, SensorEntity):
     _attr_icon = "mdi:robot-outline"
-    _unrecorded_attributes = frozenset({"models"})
+    _unrecorded_attributes = frozenset({"models", "timing"})
     _attr_native_unit_of_measurement = "calls"
 
     def __init__(self, watch: WatchEngine) -> None:
@@ -140,7 +140,12 @@ class AiCalls(WatchEntity, SensorEntity):
         for entity_id, stats in ai.get("models", {}).items():
             state = self.hass.states.get(entity_id)
             per_model[state.name if state else entity_id] = stats
-        return {"quota_day": ai.get("day"), "models": per_model, "last_models_used": ai.get("last_models")}
+        return {
+            "quota_day": ai.get("day"),
+            "models": per_model,
+            "last_models_used": ai.get("last_models"),
+            "timing": self.watch.typical_timing(),  # seconds per step of a check
+        }
 
 
 class CameraAnimal(WatchEntity, SensorEntity):
