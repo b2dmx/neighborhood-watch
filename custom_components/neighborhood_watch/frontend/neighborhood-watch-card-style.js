@@ -97,6 +97,7 @@ export const STYLE = `
   .actpics { display: flex; gap: 4px; overflow-x: auto; max-width: 100%; min-height: 54px; align-items: center; }
   .actpics .thumb { width: 72px; height: 54px; flex: none; border-radius: 8px; }
   .lbask input { min-height: 40px; flex: 1; min-width: 160px; border-radius: 999px; padding: 0 16px; font: inherit; border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: var(--primary-text-color); }
+  .revempty { padding: 6px 0; }
   .revgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
   .rev { display: flex; flex-direction: column; gap: 3px; padding: 6px; border-radius: 14px; background: var(--secondary-background-color); min-width: 0; }
   .revname { font-size: .95em; overflow-wrap: anywhere; }

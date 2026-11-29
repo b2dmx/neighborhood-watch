@@ -49,6 +49,7 @@ class NeighborhoodWatchCard extends HTMLElement {
     this._broken = this._broken || new Map();  // path -> when it was given up on
     this._answered = this._answered || new Set(); // answered here: their buttons stay off
     this._hidden = this._hidden || new Map(); // answered in To review: id -> how it was listed then
+    this._leaving = this._leaving || new Map(); // the same, while its card is animating away
     if (this._hass) this._render();
   }
 
@@ -260,6 +261,7 @@ class NeighborhoodWatchCard extends HTMLElement {
     // could land on another sighting's. Typing, or a list that's open: a redraw would undo it.
     // (At most 30 s, see _render: a list closed without choosing stays focused.)
     if (this._pressing) return true;
+    if (this._leaving?.size) return true; // an answered card is on its way out
     const el = this.shadowRoot?.activeElement;
     return !!(el && !el.disabled && el.matches("input, textarea, select"));
   }

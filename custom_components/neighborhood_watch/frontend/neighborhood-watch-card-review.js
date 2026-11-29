@@ -4,6 +4,34 @@
 const VERSION = new URL(import.meta.url).search;
 const { DOMAIN, esc, ago, clock, seenText, UNDO_MS, TYPE_IT, listedAs } = await import(new URL("./neighborhood-watch-card-shared.js" + VERSION, import.meta.url).href);
 
+// Material 3 motion: leaving speeds up (250 ms), moving settles in (400 ms).
+const EXIT = { duration: 250, easing: "cubic-bezier(0.3, 0, 0.8, 0.15)", fill: "forwards" };
+const MOVE = { duration: 400, easing: "cubic-bezier(0.05, 0.7, 0.1, 1)" };
+const FADE = { duration: 250, easing: "cubic-bezier(0.2, 0, 0, 1)" };
+const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function shrinkAway(card) {
+  const grid = card.parentElement;
+  const box = card.getBoundingClientRect();
+  // Alone in its row (a phone, or the last row): its height and the gap above or below close too.
+  const alone = [...grid.children].every((c) => c === card || Math.abs(c.getBoundingClientRect().top - box.top) > 1);
+  const from = { opacity: 1, transform: "scale(1)" };
+  const to = { opacity: 0, transform: "scale(0.9)" };
+  if (alone) {
+    const style = getComputedStyle(card);
+    const gap = parseFloat(getComputedStyle(grid).rowGap) || 0;
+    const side = grid.children.length < 2 ? null : card === grid.firstElementChild ? "marginBottom" : "marginTop";
+    Object.assign(from, { height: `${box.height}px`, minHeight: "0px", paddingTop: style.paddingTop, paddingBottom: style.paddingBottom, marginTop: "0px", marginBottom: "0px" });
+    Object.assign(to, { height: "0px", minHeight: "0px", paddingTop: "0px", paddingBottom: "0px", marginTop: "0px", marginBottom: "0px" });
+    if (side) to[side] = `-${gap}px`;
+    card.style.overflow = "hidden";
+  }
+  card.style.pointerEvents = "none";
+  card.inert = true;
+  // A page in the background may not run the animation: never wait on it for long.
+  return Promise.race([card.animate([from, to], EXIT).finished.catch(() => {}), new Promise((done) => setTimeout(done, 400))]);
+}
+
 export const reviewMethods = {
   _answer(sid, answer) {
     sid = String(sid);
@@ -12,20 +40,69 @@ export const reviewMethods = {
     const it = items.find((x) => String(x.id) === sid);
     // Remembered so its buttons stay off (Recent detections keeps showing the sighting).
     this._answered.add(sid);
-    // Gone from To review at once, until it leaves the list; Home Assistant catches up in the background.
-    if (it) this._hidden.set(sid, listedAs(it));
+    // Gone from To review (after its card has left the screen), until it leaves the list; Home
+    // Assistant catches up in the background.
+    const cards = it && !reducedMotion() ? [...this.shadowRoot.querySelectorAll(`.rev[data-rev="${CSS.escape(sid)}"]`)] : [];
+    if (it) {
+      this._cleared = true; // if that was the last one, the section says so
+      if (cards.length) this._leaving.set(sid, listedAs(it));
+      else this._hidden.set(sid, listedAs(it));
+    }
     // Answered while the list is that long: keep only the newest few hundred.
     for (const old of this._answered) if (this._answered.size > 200) this._answered.delete(old);
     // A note being written stays as it is; otherwise the offer follows the latest correction.
     if (!this._note?.open) this._note = this._noteFor(d, it || this._activityItem(sid), answer) || this._note;
     this._render(true);
+    if (cards.length) this._leave(sid, cards);
     Promise.resolve(this._hass.callService(DOMAIN, "correct", { answer, sighting_id: sid })).catch((err) => {
       this._answered.delete(sid);
       this._hidden.delete(sid);
+      this._leaving.delete(sid);
       this._parts = null;
       this._render(true);
       alert(`Answer not saved: ${err.message || err}`);
     });
+  },
+
+  // An answered card fades and shrinks away, closing its space when it has a row to itself;
+  // only then is it taken out, and what follows slides to its new place.
+  async _leave(sid, cards) {
+    await Promise.all(cards.map(shrinkAway));
+    const was = this._leaving.get(sid);
+    if (was === undefined) return; // the answer wasn't saved: the card is back already
+    this._leaving.delete(sid);
+    this._hidden.set(sid, was);
+    // Several answered quickly: redraw once, when the last has gone (a redraw would cut them off).
+    if (!this._leaving.size) this._slide(() => this._render(true));
+  },
+
+  // Redraw, then move each card and section from where it was to where it is now (FLIP).
+  _slide(redraw) {
+    const spots = () => {
+      const out = new Map();
+      for (const el of this.shadowRoot.querySelectorAll(".rev[data-rev]")) out.set(`card ${el.dataset.rev}`, el);
+      this.shadowRoot.querySelectorAll(".inner > .part").forEach((part, i) =>
+        [...part.children].forEach((el, k) => {
+          if (!el.querySelector(".revgrid, .revempty")) out.set(`section ${i} ${k}`, el);
+        })
+      );
+      return out;
+    };
+    const before = new Map([...spots()].map(([key, el]) => [key, el.getBoundingClientRect()]));
+    const said = !!this.shadowRoot.querySelector(".revempty");
+    redraw();
+    for (const [key, el] of spots()) {
+      const was = before.get(key);
+      if (!was) {
+        if (key.startsWith("card ")) el.animate([{ opacity: 0 }, { opacity: 1 }], FADE);
+        continue;
+      }
+      const now = el.getBoundingClientRect();
+      const [x, y] = [was.left - now.left, was.top - now.top];
+      if (Math.abs(x) > 1 || Math.abs(y) > 1)
+        el.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "none" }], MOVE);
+    }
+    if (!said) this.shadowRoot.querySelector(".revempty")?.animate([{ opacity: 0 }, { opacity: 1 }], FADE);
   },
 
   // A mistake fixed: the note box that offers to tell the AI, where it will use it.
@@ -90,10 +167,10 @@ export const reviewMethods = {
         `<button class="mini" data-undo-close title="Close" aria-label="Close">✕</button><button class="chip" data-undo aria-label="Undo the last answer">Undo</button></div>`;
       this._undoTimer = setTimeout(() => this._render(true), left_ms + 50);
     }
-    // Nothing to review: no section at all.
+    // Nothing to review: no section, except right after the last one was answered here.
     if (!items.length) {
       this._all = false;
-      return "";
+      return this._cleared ? `<div class="section"><h2>To review</h2><div class="muted revempty">Nothing waiting</div></div>` : "";
     }
     const limit = this._config.review_limit || 6;
     const names = ["Nothing", ...this._reasons(d), ...this._names(d)];
@@ -112,7 +189,7 @@ export const reviewMethods = {
             `<select data-sid="${sid}" aria-label="It was"><option value="">It was…</option>${options}</select>
             <button class="mini" data-answer="unsure" data-sid="${sid}" title="Not sure" aria-label="Not sure">?</button>
             ${it.animal === "No answer" ? "" : `<button class="mini" data-answer="right" data-sid="${sid}" title="Right" aria-label="Right">✓</button>`}`;
-      return `<div class="rev">
+      return `<div class="rev" data-rev="${sid}">
           <img class="thumb" data-frame="${sid}" data-crop="1"${it.v ? ` data-v="${esc(it.v)}"` : ""} data-zoom="${sid}" alt="Sighting: ${esc(it.animal)} at ${esc(it.where)}" title="Tap to enlarge">
           <div class="revname"${it.disagree ? ` title="The AI said nothing is there, but the detector saw an animal. Which is it?"` : ""}><b>${esc(it.animal)}</b> <span class="muted">${it.disagree ? "· detector saw an animal" : esc(it.confidence)}${seenText(it)}</span></div>
           <div class="muted small">${esc(it.where)} · ${clock(it.time)} · <span data-ago="${esc(it.time)}">${ago(it.time)}</span></div>
