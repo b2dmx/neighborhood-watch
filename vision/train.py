@@ -62,6 +62,8 @@ OTHERS = ("person", "vehicle")  # classes that aren't animals
 COCO_OTHERS = {0: "person", 2: "vehicle", 3: "vehicle", 5: "vehicle", 7: "vehicle"}  # car motorcycle bus truck
 REASON_KIND = {"person": "person", "car": "vehicle"}  # what an answer says is there
 OTHER_CONF = float(os.environ.get("NW_TRAIN_OTHER_CONF", "0.5"))  # teacher's, for people and vehicles
+BALANCE = os.environ.get("NW_TRAIN_BALANCE", "1") not in ("0", "false", "off")
+MAX_REPEAT = 3.0  # a very rare name is shown at most this many times as often
 CLEAR_FLOOR = 0.5  # a person or vehicle scored below this never clears a photo of animals
 RESCUE = "megadetector+yolo11m@1"  # how unboxed answered photos get a best-guess box
 MAX_TILES = int(os.environ.get("NW_TILES", "8"))
@@ -551,6 +553,29 @@ def burst(s: Sample) -> tuple:
     return (s.date, str(s.meta.get("camera") or ""), s.time[11:13])
 
 
+def balance(train: list[Sample], names: list[str]) -> tuple[dict[str, int], dict[str, float]]:
+    """So a vague shape isn't taken for whoever has the most photos: each name with fewer
+    photos than the commonest is shown more often (the square root of the gap, at most
+    MAX_REPEAT times). Returns extra copies per photo id, and each name's factor."""
+    per: dict[int, list[str]] = {}
+    for s in sorted(train, key=lambda s: s.id):
+        k = class_of(s, names) if s.animal else None
+        if k is not None and names[k] != GENERIC:
+            per.setdefault(k, []).append(s.id)
+    if not per or not BALANCE:
+        return {}, {}
+    top = max(len(ids) for ids in per.values())
+    extra, factors = {}, {}
+    for k, ids in per.items():
+        factor = min(MAX_REPEAT, (top / len(ids)) ** 0.5)
+        more = round((factor - 1) * len(ids))
+        factors[names[k]] = round(1 + more / len(ids), 2)
+        for i, sid in enumerate(ids):
+            if n := more // len(ids) + (i < more % len(ids)):
+                extra[sid] = n
+    return extra, factors
+
+
 def build_yolo_dataset(train: list[Sample], root: Path, names: list[str], imgsz: int = 960, seed: int = 0) -> tuple[Path, int]:
     """images/{train,val} + labels/{train,val} + data.yaml. val (about 20% of the animal and
     of the empty photos, whole visits at a time so near-identical frames don't sit on both
@@ -559,7 +584,7 @@ def build_yolo_dataset(train: list[Sample], root: Path, names: list[str], imgsz:
     Each animal photo goes in whole and as every service tile holding one of its boxes, so
     the model trains on animals at the size it will see them. There are usually far more
     empty photos than animal ones: as many as the animal photos are kept (at least 200),
-    half of them as a tile."""
+    half of them as a tile. In training (never in val) rarer names are repeated (balance)."""
     from PIL import Image  # noqa: PLC0415
 
     shutil.rmtree(root, ignore_errors=True)
@@ -583,6 +608,7 @@ def build_yolo_dataset(train: list[Sample], root: Path, names: list[str], imgsz:
             mine = [x for x in parts["val"] if x.animal == animal]
             parts["val"] = [x for x in parts["val"] if x.animal != animal] + mine[:n_val]
             parts["train"] += mine[n_val:]
+    extra, _factors = balance(parts["train"], names)
     for part, group in parts.items():
         (root / "images" / part).mkdir(parents=True)
         (root / "labels" / part).mkdir(parents=True)
@@ -599,16 +625,20 @@ def build_yolo_dataset(train: list[Sample], root: Path, names: list[str], imgsz:
                     if not wanted and regions and (n % 2 or s.meta.get("empty_reason")):
                         t = rng.choice(regions)
                         wanted = [(t, label_lines(s, names, t))]
+                stems = [s.id] + [f"{s.id}_r{c}" for c in range(1, 1 + (extra.get(s.id, 0) if part == "train" else 0))]
                 for k, (t, lines) in enumerate(wanted):
-                    im.convert("RGB").crop(t).save(root / "images" / part / f"{s.id}_t{k}.jpg", "JPEG", quality=90)
-                    (root / "labels" / part / f"{s.id}_t{k}.txt").write_text("\n".join(lines), encoding="utf-8")
-            dest = root / "images" / part / f"{s.id}.jpg"
-            if os.name == "posix":
-                dest.symlink_to(s.jpg.resolve())
-            else:
-                shutil.copyfile(s.jpg, dest)
+                    tile = im.convert("RGB").crop(t)
+                    for stem in stems:
+                        tile.save(root / "images" / part / f"{stem}_t{k}.jpg", "JPEG", quality=90)
+                        (root / "labels" / part / f"{stem}_t{k}.txt").write_text("\n".join(lines), encoding="utf-8")
             lines = label_lines(s, names, (0, 0, w, h))
-            (root / "labels" / part / f"{s.id}.txt").write_text("\n".join(lines), encoding="utf-8")
+            for stem in stems:
+                dest = root / "images" / part / f"{stem}.jpg"
+                if os.name == "posix":
+                    dest.symlink_to(s.jpg.resolve())
+                else:
+                    shutil.copyfile(s.jpg, dest)
+                (root / "labels" / part / f"{stem}.txt").write_text("\n".join(lines), encoding="utf-8")
     yaml_path = root / "data.yaml"
     listed = "".join(f"  {i}: {json.dumps(n)}\n" for i, n in enumerate(names))
     yaml_path.write_text(
@@ -858,7 +888,8 @@ def run(args: argparse.Namespace) -> int:
                 for i, n in enumerate(names)
             },
         }
-        print("Samples:", entry["samples"], flush=True)
+        entry["balance"] = balance(train, names)[1]
+        print("Samples:", entry["samples"], "balance:", entry["balance"], flush=True)
         if len(boxed) < 10 or not any(s.animal for s in evals):
             raise RuntimeError("not enough labelled photos to train and evaluate")
 

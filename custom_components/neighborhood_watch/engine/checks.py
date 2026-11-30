@@ -32,7 +32,7 @@ from ..const import (
     DOMAIN,
     EVENT_SIGHTING,
 )
-from .files import _dt, _iso, _rotate_and_write, _write_frames, async_snapshot
+from .files import _dt, _iso, _rotate_and_write, _write_frames, async_snapshot, from_stream
 from .models import CameraConfig, Check, Frame, Send
 
 _LOGGER = logging.getLogger(__package__)
@@ -124,6 +124,8 @@ class ChecksMixin:
                 timing[step] = round(time.monotonic() - since, 1)
                 return time.monotonic()
 
+            self._wake_detector()  # it loads while the picture is taken
+
             # A failed snapshot STOPS the check: the AI must never judge an old photo.
             try:
                 content = await async_snapshot(self.hass, cam.camera)
@@ -145,6 +147,8 @@ class ChecksMixin:
                 _LOGGER.warning("%s: notification picture not saved: %s", cam.name, www_error)
 
             mark = took("photo", started)
+            if from_stream(self.hass, cam.camera):
+                timing["stream"] = 1
             detector = await self._detect(content)
             mark = took("local", mark)
             skip = (
@@ -199,6 +203,14 @@ class ChecksMixin:
                 steps = {k: [r[k] for r in mine if k in r] for k in ("photo", "local", "ai", "total")}
                 out[who] = {"checks": len(mine), **{k: round(median(v), 1) for k, v in steps.items() if v}}
         out["early_alerts"] = sum("early" in r for r in rows)
+        per: dict[str, list[dict]] = {}
+        for r in rows:
+            if "photo" in r:
+                per.setdefault(r.get("camera", ""), []).append(r)
+        out["cameras"] = {  # which camera's picture is slow, and how it is taken
+            slug: {"photo": round(median(r["photo"] for r in mine), 1), "from_stream": bool(mine[-1].get("stream"))}
+            for slug, mine in per.items()
+        }
         return out
 
     async def _name(

@@ -18,6 +18,11 @@ from ..const import (
     LOCAL_INFO_SECONDS,
     CLEAR_ANIMAL_MAX,
     EARLY_MIN_PHOTOS,
+    LOCAL_HIGH,
+    LOCAL_MEDIUM,
+    TINY_ANIMAL,
+    DOMAIN,
+    WAKE_EVERY,
     SEEN_MIN,
     CONF_DETECTOR_URL,
     EMPTY_REASONS,
@@ -26,6 +31,15 @@ from .files import _dt, _iso, save_reference
 from .models import Check
 
 _LOGGER = logging.getLogger(__package__)
+
+
+def _tiny(det: dict[str, Any]) -> bool:
+    """The animal it named covers too little of the picture (unknown sizes count as big)."""
+    size = det.get("size") or [None, None]
+    box = (det.get("boxes") or [{}])[0].get("box")
+    if not (box and len(box) == 4 and size[0] and size[1]):
+        return False
+    return (box[2] - box[0]) * (box[3] - box[1]) < TINY_ANIMAL * size[0] * size[1]
 
 
 class LocalMixin:
@@ -180,6 +194,28 @@ class LocalMixin:
         stats.pop("last_error", None)
         return result
 
+    def _wake_detector(self) -> None:
+        """Have the detector loaded before a picture reaches it (loading takes seconds)."""
+        url = self._detector_url()
+        if not url:
+            return
+        self._woken = time.monotonic()
+
+        async def wake() -> None:
+            try:
+                async with asyncio.timeout(10):
+                    async with async_get_clientsession(self.hass).get(f"{url}/wake") as response:
+                        await response.read()
+            except Exception as err:  # noqa: BLE001 - an older service, or it's away
+                _LOGGER.debug("The local detector wasn't woken: %s", err)
+
+        self.entry.async_create_background_task(self.hass, wake(), f"{DOMAIN} wake detector")
+
+    def _keep_detector_awake(self) -> None:
+        """In watch hours it stays loaded, so no check waits for it to start."""
+        if self.is_night() and time.monotonic() - getattr(self, "_woken", 0.0) >= WAKE_EVERY:
+            self._wake_detector()
+
     @staticmethod
     def _accuracy(score: Any) -> float | None:
         """[right, test photos] as a share; None when measured on too few."""
@@ -234,9 +270,16 @@ class LocalMixin:
             return []
         return [kind for kind in ("person", "vehicle") if det.get(kind, 0.0) >= SEEN_MIN]
 
+    def _trusts(self, det: dict[str, Any]) -> bool:
+        """Whether its name for this picture stands on its own: past the name's proved line,
+        scored at least LOCAL_MEDIUM, and the animal big enough to judge."""
+        line = det.get("sure_from")
+        conf = float(det.get("name_confidence") or 0.0)
+        return line is not None and conf >= max(float(line), LOCAL_MEDIUM) and not _tiny(det)
+
     def _local_verdict(self, det: dict[str, Any] | None, *, sure_only: bool) -> logic.Verdict | None:
         """The trained model's answer as a verdict. sure_only: only a name it has proved it
-        gets right (at or above that name's line) and that needs no double-check: never a
+        gets right (at or above that name's line, see _trusts) and that needs no double-check: never a
         priority, always-strict, long-absent or missing animal. Otherwise any name it gave
         (for when no AI answered), sure or not."""
         if not det or not det.get("name"):
@@ -245,8 +288,7 @@ class LocalMixin:
         conf = float(det.get("name_confidence") or 0.0)
         if name.lower() == "animal" or det["animal"] < float(self.options.get(CONF_DETECTOR_MIN, 0.2)):
             return None
-        line = det.get("sure_from")
-        sure = line is not None and conf >= float(line)
+        sure = self._trusts(det)
         animal = self.animal_by_name(name)
         if sure_only:
             if not sure:
@@ -256,7 +298,10 @@ class LocalMixin:
             if name.lower() in self.strict_keys():
                 return None
         display = animal.name if animal else name
-        level = logic.HIGH if sure else logic.MEDIUM if conf >= 0.5 else logic.LOW
+        if sure:
+            level = logic.HIGH if conf >= LOCAL_HIGH else logic.MEDIUM
+        else:
+            level = logic.MEDIUM if conf >= 0.5 and not _tiny(det) else logic.LOW
         # Filling in for the AI: an animal that needs two models to agree (priority,
         # always-strict, long-absent, missing) is shown, but not counted until someone confirms.
         needs_check = bool(
@@ -293,8 +338,7 @@ class LocalMixin:
                 "time": _iso(now),
                 "local": det["name"],
                 "confidence": round(float(det.get("name_confidence") or 0.0), 3),
-                "sure": det.get("sure_from") is not None
-                and float(det.get("name_confidence") or 0.0) >= float(det["sure_from"]),
+                "sure": self._trusts(det),
                 "used": used,
                 "answer": v.animal,
             }

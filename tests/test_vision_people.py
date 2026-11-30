@@ -195,3 +195,22 @@ def test_unknown_animals_are_never_a_name_and_never_trained_on(tmp_path):
     named.boxes = [[10, 10, 90, 90, 0.9]]
     assert all(s.unknown for s in unknown) and not named.unknown
     assert train.pick_names([*unknown, named]) == ["animal"]
+
+
+def test_rarer_names_are_shown_to_training_more_often(tmp_path):
+    def cats(name, count):
+        made = [_sample(tmp_path, f"{name}{i}", True) for i in range(count)]
+        for s in made:
+            s.name, s.boxes, s.main = name, [[100, 100, 200, 200, 0.9]], 0
+        return made
+
+    common, rare, speck = cats("Pepper", 40), cats("Luna", 10), cats("Milo", 2)
+    names = ["Pepper", "Luna", "Milo", "animal"]
+    extra, factors = train.balance([*common, *rare, *speck], names)
+    assert factors == {"Pepper": 1.0, "Luna": 2.0, "Milo": 3.0}
+    assert not any(s.id in extra for s in common) and sum(extra[s.id] for s in rare) == 10
+    train.build_yolo_dataset([*common, *rare], tmp_path / "data", names)
+    stems = [p.stem for p in (tmp_path / "data" / "images" / "train").glob("*.jpg")]
+    val = [p.stem for p in (tmp_path / "data" / "images" / "val").glob("*.jpg")]
+    assert any("_r1" in x for x in stems if x.startswith("Luna"))
+    assert not any("_r" in x for x in val)  # what picks the best epoch is never repeated

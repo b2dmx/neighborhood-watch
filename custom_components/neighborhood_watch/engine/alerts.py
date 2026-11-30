@@ -168,9 +168,11 @@ class AlertsMixin:
         guess = self._local_verdict(detector, sure_only=False)
         if guess is None:
             return "", []
-        line = detector.get("sure_from")
-        sure = line is not None and float(detector.get("name_confidence") or 0.0) >= float(line)
-        if mode == EARLY_USUAL and not sure and float(detector.get("accuracy") or 0.0) < EARLY_MIN_ACCURACY:
+        if mode == EARLY_USUAL and (
+            guess.confidence == logic.LOW  # a weak score, or a speck of an animal
+            or float(detector.get("accuracy") or 0.0) < EARLY_MIN_ACCURACY
+            and not self._trusts(detector)
+        ):
             return "", []
         guess = replace(guess, confidence=logic.HIGH, unchecked=False)  # weighed like a real one
         rules, builtins = self.alert_rules(), self.builtin_rules()

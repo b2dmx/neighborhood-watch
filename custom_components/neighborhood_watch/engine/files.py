@@ -9,7 +9,7 @@ import time
 from typing import Any
 
 from homeassistant.components import camera as camera_component
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, State
 from homeassistant.util import dt as dt_util
 
 from ..const import DOMAIN, MEDIA_SUBDIR, SNAPSHOT_TIMEOUT
@@ -18,6 +18,7 @@ _LOGGER = logging.getLogger(__package__)
 
 STREAM_FRAME_PIXELS = 3_100_000  # a frame taken from the stream is scaled down to about this many pixels (a 180° panorama keeps its height)
 SNAPSHOT_RECHECK_SECONDS = 3600  # how often a camera's snapshot size is measured again
+_FROM_STREAM = f"{DOMAIN}_from_stream"
 _SNAPSHOT_SMALL = f"{DOMAIN}_snapshot_small"  # hass.data: {entity_id: (small, measured at)}
 
 def _iso(t: datetime | None) -> str | None:
@@ -76,22 +77,46 @@ async def async_snapshot(hass: HomeAssistant, entity_id: str) -> bytes:
     640x360) although their stream is 2K or 4K. When the snapshot is well below the
     stream's size, one frame is taken from the stream instead (about 3 MP at most); if that
     fails, the snapshot is used as it is. Whether a camera's snapshot is small is measured
-    once an hour, not on every check.
+    once an hour, not on every check. For a camera already known to be small, both are asked
+    for at once, so a check never waits for them one after the other.
     """
-    image = await camera_component.async_get_image(hass, entity_id, timeout=SNAPSHOT_TIMEOUT)
+
+    def snapshot():
+        return camera_component.async_get_image(hass, entity_id, timeout=SNAPSHOT_TIMEOUT)
+
+    hass.data.setdefault(_FROM_STREAM, {})[entity_id] = False
     state = hass.states.get(entity_id)
     want = (state.attributes.get("width") if state else None) or 0
     if not isinstance(want, int) or want <= 0 or "ffmpeg" not in hass.config.components:
-        return image.content
+        return (await snapshot()).content
     known: dict[str, tuple[bool, float]] = hass.data.setdefault(_SNAPSHOT_SMALL, {})
     small, measured = known.get(entity_id, (False, 0.0))
     if not measured or time.monotonic() - measured > SNAPSHOT_RECHECK_SECONDS:
+        image = await snapshot()
         small = await hass.async_add_executor_job(_image_width, image.content) < want * 0.6
         known[entity_id] = (small, time.monotonic())
+        if not small:
+            return image.content
+        return await _stream_frame(hass, entity_id, state, want) or image.content
     if not small:
-        return image.content
+        return (await snapshot()).content
+    spare = hass.async_create_background_task(snapshot(), f"{DOMAIN} spare snapshot {entity_id}")
+    # Its failure only matters when the stream fails too (then it is raised below).
+    spare.add_done_callback(lambda task: task.cancelled() or task.exception())
+    try:
+        if frame := await _stream_frame(hass, entity_id, state, want):
+            spare.cancel()
+            return frame
+        return (await spare).content
+    except asyncio.CancelledError:
+        spare.cancel()
+        raise
+
+
+async def _stream_frame(hass: HomeAssistant, entity_id: str, state: State, want: int) -> bytes | None:
+    """One frame from the camera's stream, at most about 3 MP; None if it can't be had."""
     size: dict[str, int] = {}
-    high = state.attributes.get("height") if state else None
+    high = state.attributes.get("height")
     if isinstance(high, int) and high > 0 and want * high > STREAM_FRAME_PIXELS:
         # ffmpeg's -s needs both sides: keep the stream's shape (even sizes for the encoder).
         k = (STREAM_FRAME_PIXELS / (want * high)) ** 0.5
@@ -104,10 +129,17 @@ async def async_snapshot(hass: HomeAssistant, entity_id: str) -> bytes:
             async with asyncio.timeout(SNAPSHOT_TIMEOUT):
                 frame = await ffmpeg_image(hass, source, **size)
             if frame:
+                hass.data[_FROM_STREAM][entity_id] = True
                 return frame
     except Exception as err:  # noqa: BLE001
         _LOGGER.debug("%s: stream frame failed, using the snapshot: %s", entity_id, err)
-    return image.content
+    return None
+
+
+def from_stream(hass: HomeAssistant, entity_id: str) -> bool:
+    """Whether the last picture of this camera was a frame of its stream."""
+    return bool(hass.data.get(_FROM_STREAM, {}).get(entity_id))
+
 
 def _write_frames(frame: Path, notification: Path, content: bytes) -> OSError | None:
     """The frame the AI reads (must be written) and the notification copy (best-effort:

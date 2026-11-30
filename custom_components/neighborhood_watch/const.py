@@ -78,6 +78,13 @@ CONF_PAGE_PASSWORD = "page_password"
 # A first-look model that hasn't answered after this long: the next free one is asked too.
 CONF_HEDGE_SECONDS = "hedge_seconds"
 TIMINGS_KEPT = 200
+WAKE_EVERY = 240  # in watch hours the local detector is kept loaded (it unloads after 10 idle minutes)
+# The local model's own name as a level. Trusted (past its line) and at least LOCAL_MEDIUM it
+# is used without the AI: medium, or high from LOCAL_HIGH. An animal smaller than TINY_ANIMAL
+# of the picture is never taken on its word: that is where it names the wrong one.
+LOCAL_HIGH = 0.9
+LOCAL_MEDIUM = 0.7
+TINY_ANIMAL = 0.004  # share of the picture's area
 LOCAL_INFO_SECONDS = 600  # how long what the detector can name is remembered
 # The AI said nothing is there, but the detector saw an animal at least this surely: the
 # photo waits in To review. Your answer is a real empty scene to learn from, or a missed animal.

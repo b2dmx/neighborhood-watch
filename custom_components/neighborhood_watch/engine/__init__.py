@@ -526,6 +526,7 @@ class WatchEngine(ChecksMixin, AiMixin, LocalMixin, ReviewMixin, AlertsMixin, Ph
             self._save()
         if self._unsaved:
             self.entry.async_create_background_task(self.hass, self._flush_unsaved(), f"{DOMAIN} unsaved photos")
+        self._keep_detector_awake()
         if self._detector_url() and not self._pulling:
             self.entry.async_create_background_task(self.hass, self._pull_marks(), f"{DOMAIN} detector marks")
         # Absent status and "tonight" can change with the clock alone.

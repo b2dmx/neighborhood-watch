@@ -171,6 +171,16 @@ class DetectorProcess:
             self._start()
             self._stop()
 
+    def wake(self) -> None:
+        """Load the model now, ahead of the photo that needs it."""
+        with self.lock:
+            self.last_used = time.monotonic()
+            if not self.loaded:
+                self._stop()
+                self._start()
+                self._ask("detect", (32, 32, bytes(32 * 32 * 3)))  # the first run compiles it
+                self.last_used = time.monotonic()
+
     def stop_if_idle(self, idle: float) -> bool:
         with self.lock:
             if self.loaded and time.monotonic() - self.last_used > idle:
@@ -871,6 +881,20 @@ def _detect_bytes(data: bytes) -> tuple[list[dict], int, int, int]:
     return found, ow, oh, round((time.perf_counter() - start) * 1000)
 
 
+async def wake_endpoint(_request: web.Request) -> web.Response:
+    """Answers at once; the model loads behind it."""
+
+    def load() -> None:
+        try:
+            _det.wake()
+        except Exception as err:  # noqa: BLE001 - the next detect says what's wrong
+            print(f"Waking the detector failed: {err}", flush=True)
+
+    loaded = _det.loaded
+    asyncio.get_running_loop().run_in_executor(None, load)
+    return web.json_response({"loaded": loaded})
+
+
 async def detect_endpoint(request: web.Request) -> web.Response:
     body = await request.read()
     try:
@@ -989,6 +1013,7 @@ def make_app() -> web.Application:
         [
             web.get("/health", health),
             web.post("/detect", detect_endpoint),
+            web.get("/wake", wake_endpoint),
             web.post("/scan", scan_start),
             web.get("/scan/{id}", scan_status),
             web.get("/scan/{id}/frame/{n}", scan_frame),

@@ -200,3 +200,29 @@ async def test_the_ai_still_looks_without_that_proof_or_with_an_animal(
     await _with_people_detector(hass, watch, aioclient_mock, person, animal, clear)
     await trigger(hass, "yard")
     assert watch["ai"].calls[:1] == [FIRST]
+
+
+@pytest.mark.parametrize(
+    ("score", "line", "size", "asked", "level"),
+    [
+        (0.95, 0.4, 24, False, "high"),
+        (0.82, 0.4, 24, False, "medium"),
+        (0.6, 0.4, 24, True, None),  # past its line, but too weak a score to stand alone
+        (0.95, 0.4, 3, True, None),  # a speck: 3 x 3 of 64 x 48 is under 0.4% of the picture
+        (0.85, 0.9, 24, True, None),
+    ],
+)
+async def test_the_levels_of_the_models_own_name(hass, watch, aioclient_mock, score, line, size, asked, level):
+    await _with_naming_detector(hass, watch, aioclient_mock, "Milo", score, {"Milo": line})
+    aioclient_mock.clear_requests()
+    box = {"label": "animal", "name": "Milo", "confidence": score, "box": [8, 6, 8 + size, 6 + size]}
+    aioclient_mock.post("http://vision:8765/detect", json={"width": 64, "height": 48, "detections": [box]})
+    aioclient_mock.get("http://vision:8765/health", json={"ok": True, "model": "trained-5", "sure": {"Milo": line}})
+    aioclient_mock.get("http://vision:8765/inbox", json={"items": []})
+    watch["ai"].say(FIRST, "Milo|low|na|na|")
+    watch["ai"].say(SECOND, "Milo|low|na|na|")
+    await trigger(hass, "yard")
+    assert bool(watch["ai"].calls) is asked
+    if level:
+        (event,) = watch["events"]
+        assert event.data["confidence"] == level

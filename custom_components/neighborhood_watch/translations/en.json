@@ -299,7 +299,7 @@
         },
         "data_description": {
           "detector_url": "e.g. {example}. Leave empty to turn it off.",
-          "detector_use": "Start by letting it name animals it has proved: right at least 95% of the time on photos it didn't train on. Priority, always-strict, long-absent and missing animals always go to the AI. Choose the last one only once the Detector tab shows 0 missed animals."
+          "detector_use": "Start by letting it name animals it has proved: right at least 95% of the time on photos it didn't train on, with a score of 0.7 or more and the animal big enough to judge (high from 0.9, otherwise medium). Priority, always-strict, long-absent and missing animals always go to the AI. Choose the last one only once the Detector tab shows 0 missed animals."
         },
         "sections": {
           "fine_tuning": {
