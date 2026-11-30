@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 from io import BytesIO
+import sys
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -35,7 +37,8 @@ async def _grab(hass, snapshot, stream):
     with (
         patch.object(files.camera_component, "async_get_image", snapshot),
         patch.object(files.camera_component, "async_get_stream_source", source),
-        patch("homeassistant.components.ffmpeg.async_get_image", stream),
+        # A stand-in for the ffmpeg integration, which needs a video library to import.
+        patch.dict(sys.modules, {"homeassistant.components.ffmpeg": SimpleNamespace(async_get_image=stream)}),
     ):
         return await files.async_snapshot(hass, CAMERA)
 
