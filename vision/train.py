@@ -2,11 +2,13 @@
 the Home Assistant integration saves (NW_DATASET/<date>/<id>.jpg + <id>.json).
 
 1. Auto-label: every animal photo gets boxes from two teachers, a COCO YOLO11m at 1280 px
-   (its animal classes as one class) and the boxes the detector stored with the photo. A
-   confirmed animal photo neither could box uses the box the AI gave, if any, else the
-   best guess of MegaDetector or the teacher at a very low threshold (you said an animal is
-   there, so the most likely spot is worth learning from: these are the photos it misses).
-   Photos marked empty become background images (no boxes).
+   (its animal classes as one class) and the boxes the detector stored with the photo; a box
+   you drew comes first. An animal photo is trained on only when the animal's box is solid:
+   drawn by you, or scored at least SOLID_BOX. The others are left out (a guessed box would
+   teach a patch of background as that animal), and the confirmed ones are listed as
+   needing a box (GET /boxes, the card's "Needs a box").
+   Photos marked empty become background images (no boxes). Those you answered where the
+   detector had seen an animal come first and are repeated.
    Each animal photo's main box is named after what it was (your answer, or the AI's when it
    was sure and nobody has answered): the animals with at least MIN_PER_NAME answered photos
    are classes of their own, everything else is "animal". So one model finds and names.
@@ -65,7 +67,9 @@ OTHER_CONF = float(os.environ.get("NW_TRAIN_OTHER_CONF", "0.5"))  # teacher's, f
 BALANCE = os.environ.get("NW_TRAIN_BALANCE", "1") not in ("0", "false", "off")
 MAX_REPEAT = 3.0  # a very rare name is shown at most this many times as often
 CLEAR_FLOOR = 0.5  # a person or vehicle scored below this never clears a photo of animals
-RESCUE = "megadetector+yolo11m@1"  # how unboxed answered photos get a best-guess box
+SOLID_BOX = 0.35  # a detector's box scored at least this is taken as where the animal is
+FOOLED_FROM = 0.2  # an "animal" scored this high on a photo you said had none fooled the detector
+FOOLED_REPEAT = 2  # such a photo is shown to the training this many times
 MAX_TILES = int(os.environ.get("NW_TILES", "8"))
 COCO_ANIMALS = list(range(14, 24))  # bird cat dog horse sheep cow elephant bear zebra giraffe
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -125,7 +129,7 @@ class Sample:
     boxes: list = field(default_factory=list)  # [x1, y1, x2, y2, conf] in jpg pixels
     name: str = ""  # what the animal is (your answer, else the AI's), title case
     main: int = -1  # which box is that animal (the others are just "animal")
-    rescued: bool = False  # its only box is a best guess (rescue_boxes)
+    solid: bool = False  # its animal box is good enough to teach from (place_animal)
     others: list = field(default_factory=list)  # people and vehicles: [x1, y1, x2, y2, kind]
 
     @property
@@ -223,8 +227,53 @@ def _iou(a, b) -> float:
     return inter / union if union > 0 else 0.0
 
 
-def teacher_boxes(samples: list[Sample], work: Path, imgsz: int, device: str, status,
-                  megadetector: Path | None = None) -> None:
+def place_animal(s: Sample, found: list, w: int, h: int) -> None:
+    """Fill s.boxes, s.main and s.solid from your box, the teacher's (found) and the
+    detector's stored ones. Solid: you drew it, or a detector scored it at least SOLID_BOX.
+    Anything less is a guess at where the animal is, which would teach a patch of background
+    as that animal."""
+    mine = user_box(s, w, h)
+    s.boxes = merge(mine + [list(b) for b in found] + stored_boxes(s, w, h))
+    s.main = main_box(s, w, h)
+    s.solid = s.main >= 0 and (bool(mine) or s.boxes[s.main][4] >= SOLID_BOX)
+
+
+def needs_box(s: Sample) -> bool:
+    """You said which animal this is and it has no solid box: training leaves it out until
+    somebody draws one (or says it can't be boxed)."""
+    return s.animal and s.trust == "confirmed" and not s.unknown and not s.solid and not s.meta.get("box_skip")
+
+
+def waiting_for_box(dataset: Path, work: Path, sizes: dict) -> list[Sample]:
+    """The photos needs_box is true of, newest first, without any training libraries (the
+    service lists them). sizes: photo sizes already read, kept by the caller."""
+    from PIL import Image  # noqa: PLC0415
+
+    cache = read_json(work / "train" / "labels-cache.json", {})
+    out = []
+    for s in load_samples(dataset):
+        if not (s.animal and s.trust == "confirmed"):
+            continue
+        if s.id not in sizes:
+            try:
+                with Image.open(s.jpg) as im:
+                    sizes[s.id] = im.size
+            except OSError:
+                continue
+        place_animal(s, (cache.get(s.id) or {}).get("boxes", []), *sizes[s.id])
+        if needs_box(s):
+            out.append(s)
+    return sorted(out, key=lambda s: s.time, reverse=True)
+
+
+def fooled_boxes(s: Sample, w: int, h: int) -> list[list[float]]:
+    """Where the detector saw an animal on a photo you answered as having none."""
+    if s.animal or s.trust != "confirmed":
+        return []
+    return [b for b in stored_boxes(s, w, h) if b[4] >= FOOLED_FROM]
+
+
+def teacher_boxes(samples: list[Sample], work: Path, imgsz: int, device: str, status) -> None:
     """Fill s.boxes for animal photos: COCO YOLO11m (cached per id) + the stored boxes."""
     from PIL import Image  # noqa: PLC0415
 
@@ -246,22 +295,11 @@ def teacher_boxes(samples: list[Sample], work: Path, imgsz: int, device: str, st
                           for b, c in zip(r.boxes.xyxy.tolist(), r.boxes.conf.tolist())],
             }
         write_json(cache_path, cache)
-    sizes: dict[str, tuple[int, int]] = {}
     for s in samples:
         if s.animal:
             with Image.open(s.jpg) as im:
-                sizes[s.id] = w, h = im.size
-            s.boxes = merge(user_box(s, w, h) + (cache.get(s.id) or {}).get("boxes", []) + stored_boxes(s, w, h))
-            if not s.boxes and s.trust == "confirmed":
-                s.boxes = ai_box(s, w, h)
-    rescue_boxes([s for s in samples if s.animal and s.trust == "confirmed" and not s.boxes],
-                 work, megadetector, imgsz, device, cache, cache_path, status)
-    for s in samples:
-        if s.animal:
-            if not s.boxes and s.trust == "confirmed":
-                s.boxes = [list(b) for b in (cache.get(s.id) or {}).get("rescue_boxes", [])]
-                s.rescued = bool(s.boxes)
-            s.main = main_box(s, *sizes[s.id])
+                size = im.size
+            place_animal(s, (cache.get(s.id) or {}).get("boxes", []), *size)
 
 
 def other_boxes(samples: list[Sample], work: Path, imgsz: int, device: str, status) -> None:
@@ -359,57 +397,6 @@ def animals_only(found: list[list[dict]]) -> list[list[dict]]:
     return [[d for d in f if d["label"] == "animal"] for f in found]
 
 
-def rescue_boxes(todo: list[Sample], work: Path, megadetector: Path, imgsz: int, device: str,
-                 cache: dict, cache_path: Path, status) -> None:
-    """A best-guess box for answered animal photos that nothing could box: MegaDetector's
-    (run in tiles, as the service runs it) or else the COCO teacher's most likely animal, at a
-    threshold far below normal. A person said an animal is there, so the likeliest spot is
-    usually it. A guess covering most of the frame, or a speck, is not used. Cached per id."""
-    from PIL import Image  # noqa: PLC0415
-
-    todo = [s for s in todo if (cache.get(s.id) or {}).get("rescue") != RESCUE]
-    if not todo:
-        return
-    md = None
-    try:
-        import detector as det  # noqa: PLC0415
-
-        md = det.env_detector(megadetector, det.make_core(work))
-        md.min_conf = 0.05
-    except Exception as err:  # noqa: BLE001 - no MegaDetector here: the teacher alone
-        print(f"MegaDetector unavailable for best-guess boxes ({err})", flush=True)
-    from ultralytics import YOLO  # noqa: PLC0415
-
-    teacher = YOLO(weights(work, "yolo11m.pt"))
-    for i, s in enumerate(todo):
-        if i % 10 == 0:
-            status(stage="labelling", done=i, total=len(todo))
-        guess: list[float] = []
-        try:
-            with Image.open(s.jpg) as im:
-                rgb = im.convert("RGB")
-            w, h = rgb.size
-            if md is not None:
-                found = [d for d in md.detect(rgb) if d["label"] == "animal"]
-                if found:
-                    guess = [float(v) for v in found[0]["box"]] + [0.3]
-            if not guess:
-                r = teacher.predict(rgb, imgsz=imgsz, conf=0.03, classes=COCO_ANIMALS, device=device, verbose=False)[0]
-                if len(r.boxes):
-                    k = int(r.boxes.conf.argmax())
-                    guess = [round(float(v), 1) for v in r.boxes.xyxy[k].tolist()] + [0.3]
-            if guess:
-                bw, bh = guess[2] - guess[0], guess[3] - guess[1]
-                if bw < 8 or bh < 8 or bw * bh > 0.6 * w * h:
-                    guess = []
-        except Exception as err:  # noqa: BLE001 - one unreadable photo doesn't end the round
-            print(f"No best-guess box for {s.id}: {err}", flush=True)
-        entry = cache.setdefault(s.id, {})
-        entry["rescue"] = RESCUE
-        entry["rescue_boxes"] = [guess] if guess else []
-    write_json(cache_path, cache)
-
-
 def main_box(s: Sample, w: int, h: int) -> int:
     """The box of the animal the photo is labelled as: the one overlapping where the AI said
     it was most, else the most confident."""
@@ -430,7 +417,7 @@ def pick_names(samples: list[Sample]) -> list[str]:
     then "animal" for everything else."""
     counts: dict[str, int] = {}
     for s in samples:
-        if s.animal and s.trust == "confirmed" and s.boxes and s.name.lower() != GENERIC and not s.unknown:
+        if s.animal and s.trust == "confirmed" and s.solid and s.name.lower() != GENERIC and not s.unknown:
             counts[s.name] = counts.get(s.name, 0) + 1
     return [n for n, c in sorted(counts.items(), key=lambda kv: -kv[1]) if c >= MIN_PER_NAME] + [GENERIC]
 
@@ -461,9 +448,8 @@ def user_box(s: Sample, w: int, h: int) -> list[list[float]]:
 
 
 def ai_box(s: Sample, w: int, h: int) -> list[list[float]]:
-    """Where the AI said the animal was (0-1 of the frame), for a confirmed animal photo that
-    neither teacher could box: rougher than a teacher's box, but these are the very photos
-    the detector misses."""
+    """Where the AI said the animal was (0-1 of the frame): it picks which of the boxes is
+    the animal. Too rough to teach from by itself."""
     b = s.meta.get("ai_box")
     if not (isinstance(b, list) and len(b) == 4):
         return []
@@ -584,7 +570,9 @@ def build_yolo_dataset(train: list[Sample], root: Path, names: list[str], imgsz:
     Each animal photo goes in whole and as every service tile holding one of its boxes, so
     the model trains on animals at the size it will see them. There are usually far more
     empty photos than animal ones: as many as the animal photos are kept (at least 200),
-    half of them as a tile. In training (never in val) rarer names are repeated (balance)."""
+    half of them as a tile. Those that fooled the detector (fooled_boxes) are kept first, go
+    in as the tiles where it saw something, are repeated, and are the last to be used for val.
+    In training (never in val) rarer names are repeated (balance)."""
     from PIL import Image  # noqa: PLC0415
 
     shutil.rmtree(root, ignore_errors=True)
@@ -594,14 +582,20 @@ def build_yolo_dataset(train: list[Sample], root: Path, names: list[str], imgsz:
     for animal in (True, False):
         group = sorted((s for s in train if s.animal == animal), key=lambda s: s.id)
         rng.shuffle(group)
-        if not animal:  # photos you said show a person, a car, leaves... are kept before the rest
-            group.sort(key=lambda s: not (s.meta.get("empty_reason") or ("person" in names and s.has("person"))))
+        if not animal:  # kept first: those that fooled it, then a person, a car, leaves...
+            group.sort(key=lambda s: (
+                not fooled_boxes(s, 1, 1),
+                not (s.meta.get("empty_reason") or ("person" in names and s.has("person"))),
+            ))
             group = group[: max(200, n_animals)]
+            rng.shuffle(group)  # not in order of importance: the first visits go to val
         n_val = max(1, round(len(group) * 0.2)) if len(group) > 1 else 0
         visits: dict[tuple, list[Sample]] = {}
         for s in group:
             visits.setdefault(burst(s), []).append(s)
-        for visit in visits.values():  # whole visits into val until it has its share
+        # whole visits into val until it has its share (one that fooled the detector only if
+        # there are no others: it is what training should learn from)
+        for visit in sorted(visits.values(), key=lambda v: any(fooled_boxes(x, 1, 1) for x in v)):
             part = "val" if len([x for x in parts["val"] if x.animal == animal]) < n_val and len(visits) > 1 else "train"
             parts[part] += visit
         if n_val and not any(x.animal == animal for x in parts["train"]):  # one visit only: split it
@@ -609,6 +603,7 @@ def build_yolo_dataset(train: list[Sample], root: Path, names: list[str], imgsz:
             parts["val"] = [x for x in parts["val"] if x.animal != animal] + mine[:n_val]
             parts["train"] += mine[n_val:]
     extra, _factors = balance(parts["train"], names)
+    extra.update({s.id: FOOLED_REPEAT - 1 for s in parts["train"] if fooled_boxes(s, 1, 1)})
     for part, group in parts.items():
         (root / "images" / part).mkdir(parents=True)
         (root / "labels" / part).mkdir(parents=True)
@@ -622,7 +617,11 @@ def build_yolo_dataset(train: list[Sample], root: Path, names: list[str], imgsz:
                 else:  # up to two tiles holding a person or vehicle, else every other photo gives one
                     wanted = [(t, label_lines(s, names, t)) for t in regions]
                     wanted = [(t, lines) for t, lines in wanted if lines][:2]
-                    if not wanted and regions and (n % 2 or s.meta.get("empty_reason")):
+                    spots = [((b[0] + b[2]) / 2, (b[1] + b[3]) / 2) for b in fooled_boxes(s, w, h)]
+                    fooling = [t for t in regions if any(t[0] <= x < t[2] and t[1] <= y < t[3] for x, y in spots)][:2]
+                    if fooling:
+                        wanted = [(t, label_lines(s, names, t)) for t in fooling] + [x for x in wanted if x[0] not in fooling]
+                    elif not wanted and regions and (n % 2 or s.meta.get("empty_reason")):
                         t = rng.choice(regions)
                         wanted = [(t, label_lines(s, names, t))]
                 stems = [s.id] + [f"{s.id}_r{c}" for c in range(1, 1 + (extra.get(s.id, 0) if part == "train" else 0))]
@@ -862,7 +861,7 @@ def run(args: argparse.Namespace) -> int:
 
         settings.update({"sync": False, "weights_dir": str(tdir / "weights"), "runs_dir": str(tdir / "runs")})
 
-        teacher_boxes(samples, work, args.teacher_imgsz, device, status, args.megadetector)
+        teacher_boxes(samples, work, args.teacher_imgsz, device, status)
         other_boxes(samples, work, args.teacher_imgsz, device, status)
         kinds = pick_others(samples)
         names = pick_names(samples) + kinds
@@ -870,7 +869,8 @@ def run(args: argparse.Namespace) -> int:
         train, evals = split(samples)
         train = [
             s for s in train
-            if not s.unknown and not unfound(s, names) and (not s.animal or class_of(s, names) is not None)
+            if not s.unknown and not unfound(s, names)
+            and (not s.animal or (s.solid and class_of(s, names) is not None))
         ]
         boxed = [s for s in train if s.animal]
         unboxed = [s for s in evals if s.animal and s.trust == "confirmed" and not s.boxes]
@@ -880,7 +880,8 @@ def run(args: argparse.Namespace) -> int:
             "train_empty": len(train) - len(boxed),
             "train_boxes": sum(len(s.boxes) for s in boxed),
             "unboxed_confirmed_animals": len(unboxed),
-            "best_guess_boxes": sum(s.rescued for s in boxed),
+            "waiting_for_a_box": sum(needs_box(s) for s in samples),
+            "train_fooled": sum(bool(fooled_boxes(s, 1, 1)) for s in train),
             "eval_animals": sum(s.animal for s in evals),
             "eval_empty": sum(not s.animal for s in evals),
             "per_name": {

@@ -165,6 +165,7 @@ async def _with_detector(hass, watch, mode, aioclient_mock, animal=0.0):
     detections = [{"label": "animal", "confidence": animal, "box": [1, 2, 3, 4]}] if animal else []
     aioclient_mock.post("http://vision:8765/detect", json={"width": 64, "height": 48, "ms": 5, "device": "CPU", "detections": detections})
     aioclient_mock.get("http://vision:8765/inbox", json={"items": []})  # nothing boxed or named on its page
+    aioclient_mock.get("http://vision:8765/boxes", json={"total": 0, "items": []})
 
 
 async def _with_naming_detector(hass, watch, aioclient_mock, name, conf, sure, mode=None):

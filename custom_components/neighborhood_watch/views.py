@@ -16,7 +16,6 @@ from homeassistant.components.http import HomeAssistantView
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.http import KEY_HASS
 
-from . import dataset
 from .const import DOMAIN
 from .engine import WatchEngine
 
@@ -55,11 +54,10 @@ class FrameView(HomeAssistantView):
         watch = _watch(hass)
         if watch is None:
             return web.Response(status=503, headers={"Retry-After": "5"})
-        row = watch.find_sighting(sid, None)
-        if row is None or not row.get("day"):
+        day = watch.photo_day(sid)
+        if not day:
             return web.Response(status=404)
-        read = dataset.read_crop if variant == "crop" else dataset.read_frame
-        frame = await hass.async_add_executor_job(read, watch.dataset_root, row["day"], sid)
+        frame = await watch.async_picture(day, sid, variant, request.query.get("v", ""))
         if frame is None:
             return web.Response(status=404)
         return web.Response(

@@ -101,6 +101,8 @@ export const STYLE = `
   .revgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
   .rev { display: flex; flex-direction: column; gap: 3px; padding: 6px; border-radius: 14px; background: var(--secondary-background-color); min-width: 0; }
   .revname { font-size: .95em; overflow-wrap: anywhere; }
+  .rev[data-need] .thumb { object-fit: contain; background: #000; }  /* the whole photo: the animal may be at its edge */
+  .rev[data-need] .acts { justify-content: flex-end; }
   .small { font-size: .8em; }
   .rev .acts { gap: 4px; }
   .rev .acts { margin-top: auto; }  /* answers line up when one title wraps */
@@ -124,4 +126,12 @@ export const STYLE = `
   select option { background-color: var(--primary-background-color, #111); color: var(--primary-text-color); }
   @media (max-width: 500px) { .lbask { width: calc(100% - 24px); max-width: none; bottom: 60px; } .lbask select { flex: 1 1 100%; } }
   @container (max-width: 500px) { .grid { grid-template-columns: repeat(__SMALLCOLS__, minmax(0, 1fr)); } }
+  /* Bars and buttons over photos are solid, even when the theme's card colour is see-through. */
+  .note, .lbask button, .lbask select, .lbask input { background: var(--primary-background-color, #1c1c1c); }
+  .lbask .lbright { background: var(--primary-color); }
+  @supports (color: rgb(from red r g b)) {
+    /* The theme's own tint, laid over a solid copy of its page colour. */
+    .note { background: linear-gradient(var(--card-background-color, transparent), var(--card-background-color, transparent)), rgb(from var(--primary-background-color, #1c1c1c) r g b / 1); }
+    .lbask button:not(.lbright), .lbask select, .lbask input { background: linear-gradient(var(--secondary-background-color, transparent), var(--secondary-background-color, transparent)), rgb(from var(--primary-background-color, #2a2a2a) r g b / 1); }
+  }
 `;

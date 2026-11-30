@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import asyncio
+from dataclasses import replace
 from datetime import datetime, timedelta
 from statistics import median
 import time
@@ -174,6 +175,12 @@ class ChecksMixin:
                 sends = await self._record(check)
             took("total", started)
             self._log_timing(slug, timing, models, guess if early else "")
+        if self.options.get(CONF_DATASET, True):  # its small picture is ready before anyone looks
+            self.entry.async_create_background_task(
+                self.hass,
+                self.async_picture(dt_util.as_local(now).date().isoformat(), self.camera_state(slug)["last"]["id"], "crop"),
+                f"{DOMAIN} picture",
+            )
         # Phones are told after the locks are released: a slow notify service must not
         # hold up the next check.
         if telling is None:
@@ -232,11 +239,27 @@ class ChecksMixin:
                 verdict = logic.Verdict(logic.NOTHING, logic.HIGH, "na", "", "", "", "")
                 return verdict, f"{label}: {' and '.join(kinds)}, no animal"
         verdict, models = await self._identify_capped(cam, free_only=free_only)
+        verdict = self._backed_up(verdict, detector)
         if verdict.animal == logic.NO_ANSWER and naming != LOCAL_OFF:
             fill = self._local_verdict(detector, sure_only=False)
             if fill is not None:
                 return fill, f"{label}, no AI answered"
         return verdict, models
+
+    def _backed_up(self, v: logic.Verdict, det: dict[str, Any] | None) -> logic.Verdict:
+        """High means as good as certain, so an AI's own "high" about an animal isn't enough:
+        the local model must name the same one, or both AI models must say it at high while
+        the local model doesn't name another. Otherwise it is medium."""
+        name = v.animal.lower()
+        if v.confidence != logic.HIGH or v.animal in (logic.NOTHING, logic.NO_ANSWER) or name in logic.NOT_VISITORS:
+            return v
+        local = self._local_name(det)
+        if local == name:
+            return v
+        looks = [logic.Answer.parse(said) for said in (v.first_look_said, v.second_opinion_said)]
+        if local is None and all(a and a.name == name and a.confidence == logic.HIGH for a in looks):
+            return v
+        return replace(v, confidence=logic.MEDIUM)
 
     def _result(self, check: Check) -> dict[str, Any]:
         v = check.verdict

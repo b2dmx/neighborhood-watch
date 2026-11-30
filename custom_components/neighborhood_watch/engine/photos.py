@@ -14,6 +14,7 @@ from homeassistant.util import dt as dt_util
 
 from .. import dataset
 from ..const import (
+    PICTURES_KEPT,
     CONF_DATASET,
     CONF_DATASET_FULL,
     CONF_DATASET_DIR,
@@ -212,6 +213,25 @@ class PhotosMixin:
             except Exception as err:  # noqa: BLE001 - the saved photos are best-effort
                 _LOGGER.warning("Saved photos not relabelled after a rename: %s", err)
         self._save()
+
+    async def async_picture(self, day: str, sid: str, variant: str, version: str = "") -> bytes | None:
+        """A sighting's photo as the card asks for it: "crop" (small, around the animal),
+        "small" (small, whole), "full" (as saved) or the screen-sized whole. All but "full"
+        are kept in memory."""
+        key = (day, sid, variant, version)
+        if found := self._pictures.get(key):
+            self._pictures.move_to_end(key)
+            return found
+        read = {
+            "crop": dataset.read_small, "small": dataset.read_thumb, "full": dataset.read_frame,
+        }.get(variant, dataset.read_view)
+        picture = await self.hass.async_add_executor_job(read, self.dataset_root, day, sid)
+        if picture is not None and variant != "full":
+            self._pictures[key] = picture
+            held = sum(len(p) for p in self._pictures.values())
+            while held > PICTURES_KEPT and len(self._pictures) > 1:
+                held -= len(self._pictures.popitem(last=False)[1])
+        return picture
 
     def photo_sighting(self, animal: AnimalConfig) -> str | None:
         """The id of the sighting the animal's photo came from (the card shows its crop)."""

@@ -188,7 +188,7 @@ async def test_milo_sighting_is_tracked_and_announced(hass, setup):
     (event,) = setup["events"]
     data = event.data
     assert data["animal"] == "Milo"
-    assert data["confidence"] == "high"
+    assert data["confidence"] == "medium"  # one model's word isn't certain
     assert data["location"] == "yard"
     assert data["location_name"] == "Yard"
     assert data["test"] == "no"

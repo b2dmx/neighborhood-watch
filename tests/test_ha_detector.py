@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
-import json
 from datetime import timedelta
+from io import BytesIO
+import json
+
+from PIL import Image as Picture
 import pytest
+
+from custom_components.neighborhood_watch import dataset
+from custom_components.neighborhood_watch.const import DOMAIN
 
 from .test_ha_integration import FIRST, SECOND, trigger
 from .helpers import _with_detector, _with_naming_detector, state, watch  # noqa: F401 - watch is a fixture
@@ -60,6 +66,7 @@ async def test_detector_error_clears_and_an_odd_reply_is_no_answer(hass, watch, 
     aioclient_mock.clear_requests()
     aioclient_mock.post("http://vision:8765/detect", json=[1, 2])
     aioclient_mock.get("http://vision:8765/inbox", json={"items": []})
+    aioclient_mock.get("http://vision:8765/boxes", json={"total": 0, "items": []})
     freezer.tick(timedelta(minutes=4))
     await trigger(hass, "yard")
     assert w.data["detector"]["last_error"]
@@ -148,6 +155,7 @@ async def test_boxes_and_names_from_the_detectors_page_are_applied_and_acknowled
     ]
     aioclient_mock.clear_requests()  # the empty inbox the helper set up
     aioclient_mock.get("http://vision:8765/inbox", json={"items": inbox})
+    aioclient_mock.get("http://vision:8765/boxes", json={"total": 0, "items": []})
     aioclient_mock.post("http://vision:8765/inbox/ack", json={"done": 3})
     await w._pull_marks()
     mine = json.loads(next(w.dataset_root.glob(f"{row['day']}/{sid}.json")).read_text())
@@ -162,6 +170,7 @@ async def test_boxes_and_names_from_the_detectors_page_are_applied_and_acknowled
 async def test_an_inbox_that_cannot_be_fetched_changes_nothing(hass, watch, aioclient_mock):
     await _with_detector(hass, watch, "shadow", aioclient_mock)
     aioclient_mock.get("http://vision:8765/inbox", exc=TimeoutError)
+    aioclient_mock.get("http://vision:8765/boxes", json={"total": 0, "items": []})
     await watch["entry"].runtime_data._pull_marks()
     assert not any(str(c[1]).endswith("/inbox/ack") for c in aioclient_mock.mock_calls)
 
@@ -177,6 +186,7 @@ async def _with_people_detector(hass, watch, aioclient_mock, person, animal=0.0,
         "http://vision:8765/health", json={"ok": True, "model": "trained-8", "clear": clear or {}}
     )
     aioclient_mock.get("http://vision:8765/inbox", json={"items": []})
+    aioclient_mock.get("http://vision:8765/boxes", json={"total": 0, "items": []})
 
 
 async def test_a_photo_proved_to_hold_only_a_person_skips_the_ai(hass, watch, aioclient_mock):
@@ -219,6 +229,7 @@ async def test_the_levels_of_the_models_own_name(hass, watch, aioclient_mock, sc
     aioclient_mock.post("http://vision:8765/detect", json={"width": 64, "height": 48, "detections": [box]})
     aioclient_mock.get("http://vision:8765/health", json={"ok": True, "model": "trained-5", "sure": {"Milo": line}})
     aioclient_mock.get("http://vision:8765/inbox", json={"items": []})
+    aioclient_mock.get("http://vision:8765/boxes", json={"total": 0, "items": []})
     watch["ai"].say(FIRST, "Milo|low|na|na|")
     watch["ai"].say(SECOND, "Milo|low|na|na|")
     await trigger(hass, "yard")
@@ -226,3 +237,80 @@ async def test_the_levels_of_the_models_own_name(hass, watch, aioclient_mock, sc
     if level:
         (event,) = watch["events"]
         assert event.data["confidence"] == level
+
+
+@pytest.mark.parametrize(
+    ("local", "score", "first", "second", "level"),
+    [
+        (None, 0, "Raccoon|high|na|na|", None, "medium"),  # one AI model's word
+        (None, 0, "Raccoon|high|na|na|", "Raccoon|high|na|na|", "high"),  # both say it
+        ("Raccoon", 0.6, "Raccoon|high|na|na|", None, "high"),  # the local model sees it too
+        ("Milo", 0.8, "Raccoon|high|na|na|", "Raccoon|high|na|na|", "medium"),  # it sees another
+        ("Raccoon", 0.3, "Raccoon|high|na|na|", None, "medium"),  # too faint to back anything
+    ],
+)
+async def test_three_bars_only_when_backed_up(hass, watch, aioclient_mock, local, score, first, second, level):
+    await _with_naming_detector(hass, watch, aioclient_mock, local or "Milo", score, {})
+    aioclient_mock.clear_requests()
+    box = {"label": "animal", "confidence": max(score, 0.5), "box": [8, 6, 32, 24]}
+    if local:
+        box.update(name=local, name_confidence=score)
+    aioclient_mock.post("http://vision:8765/detect", json={"width": 64, "height": 48, "detections": [box]})
+    aioclient_mock.get("http://vision:8765/health", json={"ok": True, "sure": {}})
+    aioclient_mock.get("http://vision:8765/inbox", json={"items": []})
+    aioclient_mock.get("http://vision:8765/boxes", json={"total": 0, "items": []})
+    watch["ai"].say(FIRST, first)
+    if second:
+        watch["ai"].say(SECOND, second)
+    await trigger(hass, "yard")
+    (event,) = watch["events"]
+    assert (event.data["animal"], event.data["confidence"]) == ("Raccoon", level)
+
+
+async def test_photos_waiting_for_a_box_are_listed_drawn_and_skipped(hass, watch, aioclient_mock, hass_client):
+    await _with_detector(hass, watch, "shadow", aioclient_mock)
+    w = watch["entry"].runtime_data
+    day = w.dataset_root / "2026-01-01"
+    picture = BytesIO()
+    Picture.new("RGB", (1280, 720), "gray").save(picture, "JPEG")
+    for sid in ("aaa", "bbb", "ccc"):
+        dataset.save_sample(w.dataset_root, day.name, sid, picture.getvalue(), {"id": sid, "label": "Milo"})
+    listed = [
+        {"id": sid, "day": day.name, "name": "Milo", "camera": "yard", "time": "2026-01-01T02:00:00"}
+        for sid in ("aaa", "bbb", "ccc")
+    ]
+    bad = {"id": "../x", "day": "..", "name": "Milo"}
+    aioclient_mock.clear_requests()
+    aioclient_mock.get("http://vision:8765/inbox", json={"items": []})
+    aioclient_mock.get("http://vision:8765/boxes", json={"total": 4, "items": [*listed, bad]})
+    await w._pull_marks()
+    await hass.async_block_till_done()
+    need = hass.states.get("sensor.neighborhood_watch_to_review").attributes["need_box"]
+    assert need["total"] == 3 and [i["id"] for i in need["items"]] == ["aaa", "bbb", "ccc"]
+    assert need["items"][0]["where"] == "Yard"
+    # Its picture can be asked for although no sighting remembers it.
+    client = await hass_client()
+    response = await client.get("/api/neighborhood_watch/frame/aaa/small")
+    assert response.status == 200
+    with Picture.open(BytesIO(await response.read())) as small:
+        assert small.size == (640, 360)
+    for data in ({"sighting_id": "aaa", "box": [0.1, 0.1, 0.4, 0.4]}, {"sighting_id": "bbb", "skip": True}):
+        result = await hass.services.async_call(DOMAIN, "mark_animal", data, blocking=True, return_response=True)
+        assert result["marked"] == data["sighting_id"]
+    assert json.loads((day / "aaa.json").read_text())["user_box"] == [0.1, 0.1, 0.4, 0.4]
+    skipped = json.loads((day / "bbb.json").read_text())
+    assert skipped["box_skip"] is True and "user_box" not in skipped
+    # The detector's list hasn't caught up yet: they don't come back.
+    await w._pull_marks()
+    need = w.need_box_view()
+    assert need["total"] == 1 and [i["id"] for i in need["items"]] == ["ccc"]
+    # "Can't box it" pressed on the detector's own page arrives through its inbox.
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(
+        "http://vision:8765/inbox", json={"items": [{"id": "ccc", "day": day.name, "skip_box": True, "time": 1}]}
+    )
+    aioclient_mock.post("http://vision:8765/inbox/ack", json={"done": 1})
+    aioclient_mock.get("http://vision:8765/boxes", status=404)  # an older detector has no list
+    await w._pull_marks()
+    assert json.loads((day / "ccc.json").read_text())["box_skip"] is True
+    assert w.need_box_view() == {"total": 0, "items": []}

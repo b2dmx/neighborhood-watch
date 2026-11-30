@@ -78,17 +78,25 @@ def set_label(root: Path, day: str, sid: str, label: str | None, how: str, reaso
     return True
 
 
-def set_box(root: Path, day: str, sid: str, box: list[float] | None) -> bool:
+VIEW_SIDE = 1600  # the enlarged photo, before zooming in
+CARD_SIDE = 640  # the small pictures on the card
+
+
+def set_box(root: Path, day: str, sid: str, box: list[float] | None, skip: bool = False) -> bool:
     """Where a person marked the animal in the photo (0-1: x1, y1, x2, y2), or None to take
-    the mark away. Training uses it before any other box."""
+    the mark away. Training uses it before any other box. skip (with no box): it can't be
+    boxed, so training stops asking and leaves the photo out."""
     path = root / day / f"{sid}.json"
     meta = _read_record(path)
     if meta is None:
         return False
-    if box is None:
-        meta.pop("user_box", None)
-    else:
+    meta.pop("box_skip", None)
+    if box is not None:
         meta["user_box"] = [round(float(v), 4) for v in box]
+    elif skip:
+        meta["box_skip"] = True
+    else:
+        meta.pop("user_box", None)
     try:
         _write_record(path, meta)
     except OSError:
@@ -214,6 +222,43 @@ def move_all(source: Path, target: Path) -> int:
             file.unlink()
         day.rmdir()
     return moved
+
+
+def shrink(content: bytes, side: int, quality: int = 82) -> bytes:
+    """A picture no wider or taller than `side`, quick to send; the original if it already is
+    (or can't be read)."""
+    from PIL import Image  # noqa: PLC0415
+
+    try:
+        with Image.open(BytesIO(content)) as img:
+            if max(img.size) <= side:
+                return content
+            img.draft("RGB", (side, side * img.height // img.width))  # a JPEG decodes small
+            small = img.convert("RGB")
+            small.thumbnail((side, side))
+            out = BytesIO()
+            small.save(out, "JPEG", quality=quality)
+    except Exception:  # noqa: BLE001
+        return content
+    return out.getvalue()
+
+
+def read_view(root: Path, day: str, sid: str) -> bytes | None:
+    """The whole photo at a size for a screen."""
+    frame = read_frame(root, day, sid)
+    return None if frame is None else shrink(frame, VIEW_SIDE)
+
+
+def read_thumb(root: Path, day: str, sid: str) -> bytes | None:
+    """The whole photo at the size the cards show it."""
+    frame = read_frame(root, day, sid)
+    return None if frame is None else shrink(frame, CARD_SIDE)
+
+
+def read_small(root: Path, day: str, sid: str) -> bytes | None:
+    """The crop around the animal at the size the cards show it."""
+    crop = read_crop(root, day, sid)
+    return None if crop is None else shrink(crop, CARD_SIDE)
 
 
 def read_box(root: Path, day: str, sid: str, box: list[float] | None) -> bytes | None:

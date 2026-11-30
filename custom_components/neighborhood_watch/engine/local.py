@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import asyncio
 from datetime import datetime, timedelta
+import re
 import time
 from typing import Any
 import aiohttp
@@ -31,6 +32,9 @@ from .files import _dt, _iso, save_reference
 from .models import Check
 
 _LOGGER = logging.getLogger(__package__)
+
+
+_FOLDER = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")  # a day folder of saved photos
 
 
 def _tiny(det: dict[str, Any]) -> bool:
@@ -73,9 +77,7 @@ class LocalMixin:
             session = async_get_clientsession(self.hass)
             async with asyncio.timeout(15):
                 async with session.get(f"{url}/inbox") as response:
-                    if response.status != 200:
-                        return
-                    body = await response.json()
+                    body = await response.json() if response.status == 200 else None
             items = body.get("items") if isinstance(body, dict) else None
             applied = []
             for item in items or []:
@@ -87,10 +89,61 @@ class LocalMixin:
             if applied:
                 async with asyncio.timeout(15):
                     await session.post(f"{url}/inbox/ack", json={"applied": applied})
+            await self._pull_boxes(session, url)
         except (TimeoutError, aiohttp.ClientError, ValueError):
             return  # the detector is away: its inbox keeps everything for the next check
         finally:
             self._pulling = False
+
+    async def _pull_boxes(self, session: aiohttp.ClientSession, url: str) -> None:
+        """The answered photos the detector's training can't use until somebody boxes them
+        (its /boxes; an older detector has none)."""
+        async with asyncio.timeout(60):  # the first listing reads every saved photo
+            async with session.get(f"{url}/boxes") as response:
+                if response.status != 200:
+                    return
+                body = await response.json()
+        if not isinstance(body, dict) or not isinstance(body.get("items"), list):
+            return
+        listed = [
+            {key: str(item.get(key) or "") for key in ("id", "day", "name", "camera", "time")}
+            for item in body["items"]
+            if isinstance(item, dict)
+        ]
+        # These two name a file: plain names only.
+        listed = [i for i in listed if i["id"].isalnum() and _FOLDER.fullmatch(i["day"])]
+        waiting = [i for i in listed if i["id"] not in self._boxes_done]
+        self._boxes_done &= {i["id"] for i in listed}  # forgotten once its list has caught up
+        try:
+            total = int(body.get("total"))
+        except (TypeError, ValueError):
+            total = len(body["items"])
+        total = max(len(waiting), total - (len(body["items"]) - len(waiting)))
+        if (waiting, total) != (self.need_box, self.need_box_total):
+            self.need_box, self.need_box_total = waiting, total
+            self._notify()
+
+    def need_box_view(self, limit: int = 20) -> dict[str, Any]:
+        """The card's "Needs a box" list: how many wait, and the newest of them."""
+        if not self._detector_url():
+            return {"total": 0, "items": []}
+        return {
+            "total": self.need_box_total,
+            "items": [
+                {
+                    "id": i["id"], "name": i["name"], "time": i["time"],
+                    "where": self.cameras[i["camera"]].name if i["camera"] in self.cameras else i["camera"],
+                }
+                for i in self.need_box[:limit]
+            ],
+        }
+
+    def photo_day(self, sid: str) -> str | None:
+        """The folder of a photo the card can ask for: a sighting's, or one waiting for a box."""
+        row = self.find_sighting(sid, None)
+        if row is not None and row.get("day"):
+            return row["day"]
+        return next((i["day"] for i in self.need_box if i["id"] == sid), None)
 
     async def _apply_mark(self, item: dict[str, Any]) -> bool:
         """One box and/or name from the detector's Photos tool. True when it is dealt with (also
@@ -104,14 +157,11 @@ class LocalMixin:
         row = self.find_sighting(sid, None)
         if item.get("reference") and not await self._reference_from(item, day, sid):
             return False
-        if item.get("clear_box") or item.get("box"):
+        if item.get("clear_box") or item.get("box") or item.get("skip_box"):
             box = None if item.get("clear_box") else item.get("box")
-            if row is not None and row.get("day"):
-                await self.async_mark(sid, box)
-            else:
-                async with self._lock:
-                    if not await self.hass.async_add_executor_job(dataset.set_box, self.dataset_root, day, sid, box):
-                        return False
+            skip = bool(item.get("skip_box")) and box is None
+            if (await self.async_mark(sid, box, skip=skip, day=day))["marked"] is None:
+                return False
         answer = str(item.get("answer") or "").strip()
         if answer:
             if row is not None:
@@ -276,6 +326,14 @@ class LocalMixin:
         line = det.get("sure_from")
         conf = float(det.get("name_confidence") or 0.0)
         return line is not None and conf >= max(float(line), LOCAL_MEDIUM) and not _tiny(det)
+
+    def _local_name(self, det: dict[str, Any] | None) -> str | None:
+        """The animal the local model sees, when it is fit to back up or question another's
+        answer: a score of at least a half, on an animal big enough to judge."""
+        name = str((det or {}).get("name") or "").lower()
+        if not name or name == "animal" or _tiny(det) or float(det.get("name_confidence") or 0.0) < 0.5:
+            return None
+        return name
 
     def _local_verdict(self, det: dict[str, Any] | None, *, sure_only: bool) -> logic.Verdict | None:
         """The trained model's answer as a verdict. sure_only: only a name it has proved it

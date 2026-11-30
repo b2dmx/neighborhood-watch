@@ -139,7 +139,7 @@ async def test_critical_camera_rings_for_anything_except_listed(hass, watch, fre
     watch["ai"].say(SECOND, "Luna|high|blotchy|white|")
     await trigger(hass, "garage")
     (milo,) = to(watch["sent"], "bo")
-    assert (milo["title"], level(milo)) == ("Milo — Garage", "critical")
+    assert (milo["title"], level(milo)) == ("Possible Milo — Garage", "critical")
     await later(freezer, 4)
     await trigger(hass, "garage")
     luna = to(watch["sent"], "bo")[-1]
@@ -206,7 +206,7 @@ async def test_catch_alls(hass, watch, freezer):
     assert watch["sent"] == []  # other wildlife only at the garage
     await later(freezer, 4)
     await trigger(hass, "garage")
-    assert {m["title"] for m in watch["sent"]} == {"Fox — Garage"}
+    assert {m["title"] for m in watch["sent"]} == {"Possible Fox — Garage"}
     watch["sent"].clear()
     await later(freezer, 4)
     await trigger(hass, "yard")
@@ -243,7 +243,7 @@ async def test_pests_and_wildlife_without_pages(hass, watch, freezer):
     await trigger(hass, "garage")
     await later(freezer, 4)
     await trigger(hass, "garage")
-    assert [m["title"] for m in to(watch["sent"], "bo")] == ["Pest: Opossum — Garage", "Pest: Opossum — Garage"]
+    assert [m["title"] for m in to(watch["sent"], "bo")] == ["Pest: possible Opossum — Garage", "Pest: possible Opossum — Garage"]
     assert [level(m) for m in to(watch["sent"], "bo")] == ["active", "active"]  # a pest alerts every time
     assert hass.states.get("binary_sensor.neighborhood_watch_pest_on_camera").state == "on"
     assert hass.states.get("binary_sensor.neighborhood_watch_pest_on_camera").attributes["camera"] == "Garage"

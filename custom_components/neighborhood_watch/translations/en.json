@@ -1082,6 +1082,10 @@
         "box": {
           "name": "Box",
           "description": "Left, top, right, bottom, each from 0 to 1 of the photo. Empty takes the mark away."
+        },
+        "skip": {
+          "name": "Can't box it",
+          "description": "With no box: the animal can't be boxed. The photo leaves Needs a box and training leaves it out."
         }
       }
     }

@@ -125,12 +125,16 @@ class ReviewMixin:
         async with self._lock:
             return await self._undo_last()
 
-    async def async_mark(self, sid: str, box: list[float] | None) -> dict[str, Any]:
-        """Where the animal is in a sighting's saved photo, marked by a person (0-1: x1, y1,
-        x2, y2; None takes the mark away). The detector's training uses it before any other
-        box, and the zoomed-in photo is cut around it."""
+    async def async_mark(
+        self, sid: str, box: list[float] | None, *, skip: bool = False, day: str | None = None
+    ) -> dict[str, Any]:
+        """Where the animal is in a saved photo, marked by a person (0-1: x1, y1, x2, y2;
+        None takes the mark away). The detector's training uses it before any other box, and
+        the zoomed-in photo is cut around it. skip (with no box): it can't be boxed. day: the
+        photo's folder, for one no sighting remembers any more."""
         row = self.find_sighting(sid, None)
-        if row is None or not row.get("day"):
+        day = (row or {}).get("day") or day or self.photo_day(sid)
+        if not day:
             return {"marked": None}
         if box is not None:
             x1, y1, x2, y2 = (min(1.0, max(0.0, float(v))) for v in box)
@@ -138,14 +142,24 @@ class ReviewMixin:
             if box[2] - box[0] < 0.005 or box[3] - box[1] < 0.005:
                 return {"marked": None}
         async with self._lock:  # one rewrite of the photo's record at a time (an answer may follow at once)
-            saved = await self.hass.async_add_executor_job(dataset.set_box, self.dataset_root, row["day"], row["id"], box)
+            saved = await self.hass.async_add_executor_job(
+                dataset.set_box, self.dataset_root, day, sid, box, skip
+            )
         if not saved:
             return {"marked": None}
-        row["box"] = bool(box)
-        row["box_at"] = int(time.time() * 1000)  # a new picture address: browsers keep the old one
-        self._save()
+        if box is not None or skip:  # it no longer waits for a box
+            waiting = [i for i in self.need_box if i["id"] != sid]
+            self.need_box_total -= len(self.need_box) - len(waiting)
+            self.need_box = waiting
+            self._boxes_done.add(sid)
+        else:
+            self._boxes_done.discard(sid)
+        if row is not None and not skip:
+            row["box"] = bool(box)
+            row["box_at"] = int(time.time() * 1000)  # a new picture address: browsers keep the old one
+            self._save()
         self._notify()
-        return {"marked": row["id"], "box": box}
+        return {"marked": sid, "box": box}
 
     async def _correct(
         self, sid: str | None, camera: CameraConfig | None, answer: str

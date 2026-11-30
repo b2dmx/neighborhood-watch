@@ -33,9 +33,10 @@ def test_names_count_answered_photos_and_boxes(tmp_path):
     _photo(tmp_path, "d1", "c", label="Nothing", labelled_by="right", empty_reason="Person", time="2026-11-03T00:00:00")
     _photo(tmp_path, "d1", "d", ai_animal="Raccoon", time="2026-11-04T00:00:00")  # nobody answered
     lib = photos.Photos(tmp_path, tmp_path / "t")
-    assert lib.names() == [{"name": "Pepper", "answered": 2, "boxed": 1}]
+    assert lib.names({"b"}) == [{"name": "Pepper", "answered": 2, "boxed": 1, "need": 1}]
     assert [r["id"] for r in lib.page("pepper")["items"]] == ["b", "a"]  # newest first
-    assert [r["id"] for r in lib.page(need_box=True)["items"]] == ["b"]
+    assert [r["id"] for r in lib.page(need_box=True, need={"b"})["items"]] == ["b"]
+    assert [r["need"] for r in lib.page("pepper", need={"b"})["items"]] == [True, False]
     assert [r["id"] for r in lib.page("(unanswered)")["items"]] == ["d"]
 
 
@@ -89,3 +90,10 @@ def test_a_reference_pick_waits_in_the_inbox_with_its_box(tmp_path):
     assert "box" not in item  # the photo's own box is left alone
     with pytest.raises(ValueError):
         inbox.add("d1", "b", reference="Pepper")
+
+
+def test_the_inbox_takes_cant_box_it_and_a_later_box_wins(tmp_path):
+    inbox = photos.Inbox(tmp_path / "inbox.json")
+    assert inbox.add("d1", "a", skip_box=True)["skip_box"] is True
+    drawn = inbox.add("d1", "a", box=[0.1, 0.1, 0.4, 0.4])
+    assert drawn["box"] == [0.1, 0.1, 0.4, 0.4] and "skip_box" not in drawn

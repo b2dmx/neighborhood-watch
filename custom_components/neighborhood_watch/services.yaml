@@ -73,6 +73,9 @@ mark_animal:
       example: "[0.42, 0.55, 0.61, 0.8]"
       selector:
         object:
+    skip:
+      selector:
+        boolean:
 
 correct:
   fields:

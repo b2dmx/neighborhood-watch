@@ -7,6 +7,7 @@ camera already waiting its turn is not queued twice.
 """
 from __future__ import annotations
 
+from collections import OrderedDict
 import logging
 import asyncio
 from bisect import bisect_right
@@ -142,8 +143,13 @@ class WatchEngine(ChecksMixin, AiMixin, LocalMixin, ReviewMixin, AlertsMixin, Ph
         self.recipients: list[RecipientConfig] = []
         self._deterring: dict[str, Callable[[], None]] = {}
         self._unsaved: list[tuple[str, str, bytes, dict[str, Any], bool]] = []  # photos waiting for the folder
+        self._pictures: OrderedDict[tuple[str, str, str, str], bytes] = OrderedDict()  # card-sized photos
         self._flushing = False
         self._pulling = False  # fetching boxes and names from the detector's Photos tool
+        # Answered photos training can't use until boxed, as the detector last listed them.
+        self.need_box: list[dict[str, str]] = []
+        self.need_box_total = 0
+        self._boxes_done: set[str] = set()  # boxed or skipped here, perhaps still in its list
         self._rev = 0  # goes up with every change that is saved
         self._summaries: dict[str, tuple[tuple[int, int], Any]] = {}
         self._stopped = False

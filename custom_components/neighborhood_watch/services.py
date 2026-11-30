@@ -93,7 +93,9 @@ def async_register_services(hass: HomeAssistant) -> None:
         return await engine().async_undo_last()
 
     async def mark(call: ServiceCall) -> ServiceResponse:
-        return await engine().async_mark(call.data["sighting_id"], call.data.get("box"))
+        return await engine().async_mark(
+            call.data["sighting_id"], call.data.get("box"), skip=call.data.get("skip", False)
+        )
 
     async def correct(call: ServiceCall) -> ServiceResponse:
         watch = engine()
@@ -212,6 +214,7 @@ def async_register_services(hass: HomeAssistant) -> None:
             {
                 vol.Required("sighting_id"): cv.string,
                 vol.Optional("box"): vol.All(cv.ensure_list, vol.Length(min=4, max=4), [vol.Coerce(float)]),
+                vol.Optional("skip"): cv.boolean,
             }
         ),
         supports_response=SupportsResponse.OPTIONAL,

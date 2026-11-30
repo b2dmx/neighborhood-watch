@@ -74,7 +74,7 @@ async def test_opossum_only_where_chosen(hass, watch, freezer):
     await trigger(hass, "yard")
     assert watch["sent"] == []
     await trigger(hass, "garage")
-    assert {m["title"] for m in watch["sent"]} == {"Opossum — Garage"}
+    assert {m["title"] for m in watch["sent"]} == {"Possible Opossum — Garage"}
 
 
 async def test_alerts_off(hass, watch):
@@ -91,7 +91,7 @@ async def test_pest_turns_on_lights_that_were_off_then_back_off(hass, watch, fre
     await trigger(hass, "garage")
     assert watch["on"][0].data["entity_id"] == ["light.garage_flood", "light.porch"]
     msg = watch["sent"][0]
-    assert msg["title"] == "Pest: Raccoon — Garage"
+    assert msg["title"] == "Pest: possible Raccoon — Garage"
     assert msg["message"].endswith("· Lights on")
     freezer.tick(timedelta(minutes=3))
     async_fire_time_changed(hass)

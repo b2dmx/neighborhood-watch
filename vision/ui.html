@@ -201,7 +201,7 @@
     <div class="hint" style="margin: -6px 0 6px">Draw a box around what is there and say what it is. A box you draw is what the detector learns from first. Boxes and names go to Home Assistant, which applies them like an answer in its own card (within a minute).</div>
     <div class="row">
       <select id="ph-name" aria-label="Show photos of"></select>
-      <label class="chk"><input type="checkbox" id="ph-need"> Only answered animal photos with no box</label>
+      <label class="chk"><input type="checkbox" id="ph-need"> Only photos that need a box (training skips them until then)</label>
     </div>
     <div class="photo-grid" id="ph-grid"></div>
     <div class="row"><button class="quiet" id="ph-more" hidden>Show more</button><span class="hint" id="ph-count"></span></div>
@@ -312,6 +312,7 @@
     <button class="quiet" id="m-clear">Remove box</button>
     <button class="quiet" id="m-prev">Previous</button>
     <button class="quiet" id="m-next">Next</button>
+    <button class="quiet" id="m-skip" hidden title="The animal can't be boxed: training leaves this photo out">Can't box it</button>
     <button id="m-save" disabled>Save</button>
   </div>
   <div class="hint" id="m-hint" role="status" style="text-align: center"></div>
@@ -470,7 +471,7 @@ const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(
 
 function tile(it, i) {
   const w = it.waiting;
-  const state = w ? `<span>Sent</span>` : it.box ? `<span class="ok">Boxed</span>` : it.animal && it.answered && !isUnknown(it.name) ? `<span class="need">No box</span>` : "";
+  const state = w ? `<span>Sent</span>` : it.box ? `<span class="ok">Boxed</span>` : it.need ? `<span class="need">Needs a box</span>` : "";
   const name = w?.answer || it.name || "No answer";
   return `<button class="ph" data-i="${i}" aria-label="${esc(name)}, open photo"><img loading="lazy" alt="" src="${photoUrl(it, true)}">` +
     `<div class="cap"><b>${esc(name)}</b>${state}</div></button>`;
@@ -484,7 +485,7 @@ async function loadNames() {
     showReferenceNames();
     const keep = $("ph-name").value;
     $("ph-name").innerHTML = `<option value="">All photos</option><option value="(unanswered)">Not answered yet</option>` +
-      d.names.map((n) => `<option value="${esc(n.name)}">${esc(n.name)} · ${n.answered}${n.answered > n.boxed && !isUnknown(n.name) ? ` (${n.answered - n.boxed} need a box)` : ""}</option>`).join("");
+      d.names.map((n) => `<option value="${esc(n.name)}">${esc(n.name)} · ${n.answered}${n.need ? ` (${n.need} need a box)` : ""}</option>`).join("");
     $("ph-name").value = keep;
   } catch (err) { /* the list below says it */ }
 }
@@ -562,6 +563,7 @@ function openPhoto(i) {
   $("m-type").hidden = true;
   $("m-type").value = "";
   $("m-clear").hidden = !(it.box || it.waiting?.box);
+  $("m-skip").hidden = !(it.need && !it.box && !it.waiting?.box && !it.waiting?.skip_box);
   $("m-prev").disabled = i <= 0;
   $("m-next").disabled = i >= ph.items.length - 1 && ph.items.length >= ph.total;
   $("m-hint").textContent = it.waiting ? "Sent to Home Assistant; it applies it on its next check. Drawing again replaces it." : "Drag on the photo to draw a box around it.";
@@ -648,13 +650,25 @@ $("m-save").addEventListener("click", async () => {
   $("m-save").disabled = true;
   try {
     await send(body);
-    if (ph.drawn) it.box = ph.drawn;
+    if (ph.drawn) { it.box = ph.drawn; it.need = false; }
     if (answer) { it.name = answer; it.answered = true; }
     loadNames();
     step(1);
   } catch (err) {
     $("m-hint").textContent = err.message;
     updateSave();
+  }
+});
+
+$("m-skip").addEventListener("click", async () => {
+  const it = ph.items[ph.i];
+  if (!it) return;
+  try {
+    await send({ skip_box: true });
+    it.need = false;
+    step(1);
+  } catch (err) {
+    $("m-hint").textContent = err.message;
   }
 });
 
@@ -695,11 +709,11 @@ function showNeeds() {
   const round = [...served.rounds].reverse().find((r) => r.after?.model === served.model);
   const scores = round?.after?.names || {};
   const rows = ph.names.filter((n) => !isUnknown(n.name))
-    .map((n) => ({ ...n, ...needOf(n, scores[n.name]), nobox: n.answered - n.boxed }))
+    .map((n) => ({ ...n, ...needOf(n, scores[n.name]) }))
     .sort((a, b) => Boolean(a.ok) - Boolean(b.ok) || b.answered - a.answered);
   const html = rows.map((r) => `<div class="need-of"><div><b>${esc(r.name)}</b> <span class="hint">${r.answered} answered · ${r.boxed} boxed by you</span><br>
-    <span class="${r.ok ? "ok" : ""}">${esc(r.text)}</span>${!r.ok && r.nobox ? ` <span class="hint">Boxes you draw are learned from first.</span>` : ""}</div>
-    ${!r.ok && r.nobox ? `<button class="quiet" data-box="${esc(r.name)}">Draw ${r.nobox} missing box${r.nobox > 1 ? "es" : ""}</button>` : ""}</div>`).join("");
+    <span class="${r.ok ? "ok" : ""}">${esc(r.text)}</span>${r.need ? ` <span class="hint">${r.need} left out of training until boxed.</span>` : ""}</div>
+    ${r.need ? `<button class="quiet" data-box="${esc(r.name)}">Draw ${r.need} missing box${r.need > 1 ? "es" : ""}</button>` : ""}</div>`).join("");
   $("needs-card").hidden = !rows.length;
   if (html !== needsShown) $("needs").innerHTML = needsShown = html;
 }

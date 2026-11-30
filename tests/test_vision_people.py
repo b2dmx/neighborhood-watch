@@ -4,6 +4,7 @@ stand-ins for the models."""
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
 import sys
 import types
@@ -190,9 +191,9 @@ def test_a_nothing_the_model_decided_itself_is_not_proof_of_an_empty_photo(tmp_p
 def test_unknown_animals_are_never_a_name_and_never_trained_on(tmp_path):
     unknown = [_sample(tmp_path, f"u{i}", True) for i in range(train.MIN_PER_NAME)]
     for s in unknown:
-        s.name, s.boxes, s.main = "Unknown Cat", [[10, 10, 90, 90, 0.9]], 0
+        s.name, s.boxes, s.main, s.solid = "Unknown Cat", [[10, 10, 90, 90, 0.9]], 0, True
     named = _sample(tmp_path, "c", True)
-    named.boxes = [[10, 10, 90, 90, 0.9]]
+    named.boxes, named.solid = [[10, 10, 90, 90, 0.9]], True
     assert all(s.unknown for s in unknown) and not named.unknown
     assert train.pick_names([*unknown, named]) == ["animal"]
 
@@ -214,3 +215,72 @@ def test_rarer_names_are_shown_to_training_more_often(tmp_path):
     val = [p.stem for p in (tmp_path / "data" / "images" / "val").glob("*.jpg")]
     assert any("_r1" in x for x in stems if x.startswith("Luna"))
     assert not any("_r" in x for x in val)  # what picks the best epoch is never repeated
+
+
+def _seen(score, box=(100, 100, 200, 200)):
+    return {"size": [1000, 1000], "boxes": [{"label": "animal", "confidence": score, "box": list(box)}]}
+
+
+def test_only_a_solid_box_teaches_an_animal(tmp_path):
+    strong = _sample(tmp_path, "strong", True, detector=_seen(0.8))
+    weak = _sample(tmp_path, "weak", True, detector=_seen(0.2))
+    rough = _sample(tmp_path, "rough", True, ai_box=[0.1, 0.1, 0.2, 0.2])  # only where the AI said
+    drawn = _sample(tmp_path, "drawn", True, detector=_seen(0.2), user_box=[0.5, 0.5, 0.7, 0.7])
+    # A strong box elsewhere doesn't make up for a weak one where the AI saw the animal.
+    elsewhere = _sample(tmp_path, "elsewhere", True, ai_box=[0.1, 0.1, 0.2, 0.2], detector={
+        "size": [1000, 1000],
+        "boxes": [*_seen(0.2)["boxes"], *_seen(0.9, (700, 700, 800, 800))["boxes"]],
+    })
+    for s in (strong, weak, rough, drawn, elsewhere):
+        train.place_animal(s, [], 1000, 1000)
+    assert [s.solid for s in (strong, weak, rough, drawn, elsewhere)] == [True, False, False, True, False]
+    assert not rough.boxes  # nothing is invented for it
+    assert [train.needs_box(s) for s in (strong, weak, rough, drawn)] == [False, True, True, False]
+    weak.meta["box_skip"] = True
+    rough.name = "Unknown Cat"
+    assert not train.needs_box(weak) and not train.needs_box(rough)
+
+
+def test_the_list_of_photos_waiting_for_a_box(tmp_path):
+    day = tmp_path / "photos" / "2026-01-01"
+    day.mkdir(parents=True)
+
+    def photo(sid, time, **meta):
+        Image.new("RGB", (1000, 1000), "gray").save(day / f"{sid}.jpg")
+        record = {"id": sid, "time": time, "label": "Pepper", "labelled_by": "right", **meta}
+        (day / f"{sid}.json").write_text(json.dumps(record))
+
+    photo("old", "2026-01-01T01:00:00")
+    photo("new", "2026-01-01T02:00:00", detector=_seen(0.2))
+    photo("taught", "2026-01-01T03:00:00")  # the teacher boxed it at the last round
+    photo("unanswered", "2026-01-01T04:00:00", label=None, labelled_by=None, ai_animal="Pepper")
+    photo("empty", "2026-01-01T05:00:00", label="Nothing")
+    (tmp_path / "work" / "train").mkdir(parents=True)
+    cache = {"taught": {"boxes": [[100, 100, 300, 300, 0.7]]}}
+    (tmp_path / "work" / "train" / "labels-cache.json").write_text(json.dumps(cache))
+    sizes: dict = {}
+    listed = train.waiting_for_box(tmp_path / "photos", tmp_path / "work", sizes)
+    assert [s.id for s in listed] == ["new", "old"]
+    assert sizes["old"] == (1000, 1000)
+
+
+def test_photos_that_fooled_it_are_trained_on_first_and_where_it_saw_something(tmp_path):
+    def empty(sid, hour, **meta):
+        s = _sample(tmp_path, sid, False, **meta)
+        s.time = f"2026-01-01T{hour:02d}:00:00"  # each a visit of its own
+        return s
+
+    fooled = [empty(f"fooled{i}", i, detector=_seen(0.5, (800, 800, 860, 860))) for i in range(3)]
+    plain = [empty(f"plain{i}", i + 3) for i in range(12)]
+    assert train.fooled_boxes(fooled[0], 1000, 1000) and not train.fooled_boxes(plain[0], 1000, 1000)
+    unsure = empty("unsure", 20, detector=_seen(0.5))
+    unsure.trust = "ai"
+    assert not train.fooled_boxes(unsure, 1000, 1000)  # nobody said it was empty
+    train.build_yolo_dataset([*fooled, *plain], tmp_path / "data", ["animal"], imgsz=400)
+    stems = [p.stem for p in (tmp_path / "data" / "images" / "train").glob("*.jpg")]
+    val = [p.stem for p in (tmp_path / "data" / "images" / "val").glob("*.jpg")]
+    assert not any(x.startswith("fooled") for x in val)
+    for i in range(3):
+        assert f"fooled{i}" in stems and f"fooled{i}_r1" in stems and f"fooled{i}_t0" in stems
+        (tile,) = [p for p in (tmp_path / "data" / "labels" / "train").glob(f"fooled{i}_t*.txt")]
+        assert tile.read_text() == ""  # background: no boxes

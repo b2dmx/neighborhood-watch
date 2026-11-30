@@ -255,7 +255,7 @@ class ToReview(WatchEntity, SensorEntity):
     """Sightings waiting for a person's answer (the card lists them with their photos)."""
 
     _attr_icon = "mdi:clipboard-check-outline"
-    _unrecorded_attributes = frozenset({"items", "choices", "last_answer"})
+    _unrecorded_attributes = frozenset({"items", "choices", "last_answer", "need_box"})
     _attr_native_unit_of_measurement = "sightings"
 
     def __init__(self, watch: WatchEngine) -> None:
@@ -286,6 +286,8 @@ class ToReview(WatchEntity, SensorEntity):
             if self.watch.data.get("last_answer") else None,
             # What a sighting can be corrected to: your animals, then every wildlife kind.
             "reasons": list(EMPTY_REASONS),
+            # Answered photos the detector's training can't use until they are boxed.
+            "need_box": self.watch.need_box_view(),
             "choices": list(
                 dict.fromkeys(
                     [*(a.name for a in self.watch.animals.values()), *self.watch.wildlife, *UNKNOWN_CHOICES]

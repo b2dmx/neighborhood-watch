@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from io import BytesIO
+from PIL import Image as Picture
 import time
 import json
 from datetime import datetime, timedelta
@@ -21,7 +23,7 @@ async def test_alerts_reach_everyone_with_buttons(hass, watch):
     await trigger(hass, "yard")
     assert sorted(m["to"] for m in watch["sent"]) == ["ann", "bo"]
     msg = watch["sent"][0]
-    assert msg["title"] == "Pest: Raccoon — Yard"
+    assert msg["title"] == "Pest: possible Raccoon — Yard"
     assert "Lights" not in msg["message"]  # the yard has no deterrent
     data = msg["data"]
     assert data["push"] == {"interruption-level": "active"}
@@ -610,3 +612,23 @@ def test_activity_lists_people_and_cars_but_not_empty_checks_or_rejected_names()
     found = logic.activity(rows, datetime.fromisoformat("2026-01-01T00:00:00+00:00"))
     assert [(v["animal"], v["status"]) for v in found] == [("Luna", "possible"), ("Car", "reviewed"), ("Person", "unreviewed")]
     assert logic.activity(rows, datetime.fromisoformat("2026-01-03T00:00:00+00:00")) == []
+
+
+async def test_card_pictures_are_small_and_kept_ready_and_full_is_on_request(hass, watch, hass_client):
+    assert await async_setup_component(hass, "http", {})
+    watch["ai"].say(FIRST, "Milo|high|uniform|black|")
+    await trigger(hass, "yard")
+    await hass.async_block_till_done(wait_background_tasks=True)
+    engine = watch["entry"].runtime_data
+    row = engine.sightings()[-1]
+    path = engine.dataset_root / row["day"] / f"{row['id']}.jpg"
+    out = BytesIO()
+    Picture.new("RGB", (3840, 2160), "gray").save(out, "JPEG")
+    await hass.async_add_executor_job(path.write_bytes, out.getvalue())
+    engine._pictures.clear()
+    sizes = {}
+    for variant in ("crop", "", "full"):
+        picture = await engine.async_picture(row["day"], row["id"], variant)
+        sizes[variant] = Picture.open(BytesIO(picture)).size
+    assert max(sizes["crop"]) <= 640 and max(sizes[""]) == 1600 and sizes["full"] == (3840, 2160)
+    assert [key[2] for key in engine._pictures] == ["crop", ""]  # full photos aren't held

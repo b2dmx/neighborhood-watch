@@ -135,28 +135,33 @@ class Photos:
     def forget(self) -> None:
         self._at = 0.0
 
-    def names(self) -> list[dict]:
-        """Every name that has answered photos: how many, and how many of those have a box
-        drawn by a person (what the detector trains on first)."""
+    def names(self, need: frozenset[str] | set[str] = frozenset()) -> list[dict]:
+        """Every name that has answered photos: how many, how many of those have a box drawn
+        by a person, and how many still need one before training can use them (`need`: the
+        ids train.waiting_for_box lists)."""
         count: dict[str, list[int]] = {}
         for r in self.rows():
             if r["answered"] and r["animal"]:
-                c = count.setdefault(r["name"], [0, 0])
+                c = count.setdefault(r["name"], [0, 0, 0])
                 c[0] += 1
                 c[1] += bool(r["box"])
+                c[2] += r["id"] in need
         return sorted(
-            ({"name": n, "answered": c[0], "boxed": c[1]} for n, c in count.items()),
-            key=lambda x: (x["answered"] - x["boxed"] < 1, -x["answered"]),
+            ({"name": n, "answered": c[0], "boxed": c[1], "need": c[2]} for n, c in count.items()),
+            key=lambda x: (not x["need"], -x["answered"]),
         )
 
-    def page(self, name: str = "", need_box: bool = False, offset: int = 0, limit: int = PAGE) -> dict:
+    def page(
+        self, name: str = "", need_box: bool = False, offset: int = 0, limit: int = PAGE,
+        need: frozenset[str] | set[str] = frozenset(),
+    ) -> dict:
         wanted = name.strip().lower()
         rows = [
             r for r in self.rows()
             if (not wanted or (wanted == "(unanswered)" and not r["answered"]) or r["name"].lower() == wanted)
-            and (not need_box or (r["answered"] and r["animal"] and not r["box"]))
+            and (not need_box or r["id"] in need)
         ]
-        return {"total": len(rows), "items": rows[offset: offset + limit]}
+        return {"total": len(rows), "items": [{**r, "need": r["id"] in need} for r in rows[offset: offset + limit]]}
 
     def best(self, name: str, limit: int = 8) -> list[dict]:
         """An animal's clearest answered photos: big, sharp and neither black nor washed out."""
@@ -251,7 +256,7 @@ class Inbox:
 
     def add(
         self, day: str, sid: str, box=None, clear_box: bool = False, answer: str | None = None,
-        reference: str | None = None, reference_box=None,
+        reference: str | None = None, reference_box=None, skip_box: bool = False,
     ) -> dict:
         """A box and/or a name for a photo; a later one for the same photo adds to it."""
         if not (safe(day) and safe(sid)):
@@ -269,14 +274,17 @@ class Inbox:
         reference = str(reference or "").strip() or None
         if reference and _box(reference_box) is None:
             raise ValueError("a reference photo needs a box")
-        if not (item_box or clear_box or answer or reference):
+        if not (item_box or clear_box or answer or reference or skip_box):
             raise ValueError("nothing to save")
         with self._lock:
             data = self._load()
             item = data.get(sid) or {"id": sid, "day": day}
             item["day"] = day
+            if skip_box and not item_box:
+                item["skip_box"] = True
             if item_box:
                 item["box"], item["clear_box"] = item_box, False
+                item.pop("skip_box", None)
             elif clear_box:
                 item["box"], item["clear_box"] = None, True
             if answer:

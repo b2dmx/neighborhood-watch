@@ -11,6 +11,7 @@ POST /scan/<id>/report {"names": {"<n>": {"animal", "confidence"}}}  ->  writes 
 POST /train   ->  starts a training round now (409 if one is running)
 GET  /train   ->  training status and the last round's results
 POST /train/stop     ->  stops the round that is running (it is recorded as stopped, never promoted)
+GET  /boxes           ->  answered animal photos that need a box before training can use them
 POST /train/undo     ->  serves the model from before the last promoted round again
 GET  /train/history  ->  every round's results (without the photo id lists)
 POST /groups  ->  looks for repeat visitors among unknown animals (groups.py); GET /groups -> the result
@@ -545,6 +546,34 @@ def save_settings(changes: dict) -> dict:
 _answered: dict = {}  # the last count: {"new": answered since the last round, "at": when}
 
 
+_waiting = {"at": 0.0, "rows": []}  # the photos that need a box, as last listed
+_waiting_lock = threading.Lock()
+_sizes: dict = {}  # photo sizes already read
+WAITING_FOR = 300  # seconds a listing is reused (it reads every saved photo's record)
+WAITING_SENT = 200  # the most one /boxes answer lists
+
+
+def waiting_for_box() -> list[dict]:
+    """Answered animal photos training can't use until they are boxed, newest first, less
+    those boxed or skipped on the web page and not yet applied by Home Assistant."""
+    with _waiting_lock:
+        if not _waiting["at"] or time.monotonic() - _waiting["at"] > WAITING_FOR:
+            try:
+                from train import waiting_for_box as listing  # noqa: PLC0415 - light: no training libraries
+
+                _waiting["rows"] = [
+                    {"day": s.jpg.parent.name, "id": s.jpg.stem, "name": s.name,
+                     "camera": str(s.meta.get("camera") or ""), "time": s.time}
+                    for s in listing(DATASET, WORK, _sizes)
+                ] if DATASET.is_dir() else []
+            except Exception as err:  # noqa: BLE001 - listed again next time
+                print(f"Listing the photos that need a box failed: {err}", flush=True)
+            _waiting["at"] = time.monotonic()
+        rows = _waiting["rows"]
+    done = {i["id"] for i in INBOX.pending() if i.get("box") or i.get("skip_box")}
+    return [r for r in rows if r["id"] not in done]
+
+
 def count_new_answered() -> int | None:
     """Photos answered (confirmed) since the last real round, or None before the first round
     or when the dataset can't be read. Counted the way train.py counts them."""
@@ -778,11 +807,17 @@ async def photos_names(_request: web.Request) -> web.Response:
     """The names the Photos tool offers: the photos' own names (how many are answered and boxed),
     the reasons a photo can have no animal, and what the detector can name."""
     loop = asyncio.get_running_loop()
-    names = await loop.run_in_executor(None, PHOTOS.names)
+    names = await loop.run_in_executor(None, lambda: PHOTOS.names({r["id"] for r in waiting_for_box()}))
     known = {n["name"].lower() for n in names}
     choices = [n["name"] for n in names] + [m for m in _det.info.get("names", []) if m.lower() not in known and m != "animal"]
     choices += [u for u in photos.UNKNOWN_CHOICES if u.lower() not in {c.lower() for c in choices}]
     return web.json_response({"names": names, "choices": choices, "reasons": list(photos.EMPTY_REASONS)})
+
+
+async def boxes_get(_request: web.Request) -> web.Response:
+    """The photos that need a box, for Home Assistant's list."""
+    rows = await asyncio.get_running_loop().run_in_executor(None, waiting_for_box)
+    return web.json_response({"total": len(rows), "items": rows[:WAITING_SENT]})
 
 
 async def photos_list(request: web.Request) -> web.Response:
@@ -792,13 +827,16 @@ async def photos_list(request: web.Request) -> web.Response:
     except ValueError:
         offset = 0
     page = await asyncio.get_running_loop().run_in_executor(
-        None, lambda: PHOTOS.page(q.get("name", ""), q.get("need_box") == "1", offset)
+        None,
+        lambda: PHOTOS.page(
+            q.get("name", ""), q.get("need_box") == "1", offset, need={r["id"] for r in waiting_for_box()}
+        ),
     )
     waiting = {i["id"]: i for i in INBOX.pending()}
     for item in page["items"]:
         mine = waiting.get(item["id"])
         if mine:
-            item["waiting"] = {k: mine.get(k) for k in ("box", "clear_box", "answer")}
+            item["waiting"] = {k: mine.get(k) for k in ("box", "clear_box", "answer", "skip_box")}
     return web.json_response(page)
 
 
@@ -835,6 +873,7 @@ async def marks_add(request: web.Request) -> web.Response:
         item = INBOX.add(
             str(body.get("day", "")), str(body.get("id", "")), body.get("box"),
             bool(body.get("clear_box")), body.get("answer"), body.get("reference"), body.get("reference_box"),
+            bool(body.get("skip_box")),
         )
     except ValueError as err:
         return web.json_response({"error": str(err)}, status=400)
@@ -1029,6 +1068,7 @@ def make_app() -> web.Application:
             web.get("/reference/candidates", reference_candidates),
             web.get("/reference/crop/{day}/{id}", reference_crop),
             web.post("/marks", marks_add),
+            web.get("/boxes", boxes_get),
             web.get("/inbox", inbox_get),
             web.post("/inbox/ack", inbox_ack),
             web.get("/groups", groups_get),

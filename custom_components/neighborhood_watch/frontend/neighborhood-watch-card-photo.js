@@ -10,7 +10,8 @@ export const photoMethods = {
       // "crop": cut to the animal the local detector found; the full frame otherwise.
       // v: changes when a box is drawn, so the browser doesn't show the crop it kept.
       const version = img.dataset.v ? `?v=${img.dataset.v}` : "";
-      const path = `/api/${DOMAIN}/frame/${img.dataset.frame}${img.dataset.crop ? "/crop" : ""}${version}`;
+      const variant = img.dataset.crop ? "/crop" : img.dataset.small ? "/small" : "";
+      const path = `/api/${DOMAIN}/frame/${img.dataset.frame}${variant}${version}`;
       // A frame that won't load shows its fallback picture or is marked broken, and isn't
       // asked for again on every redraw: only after a couple of minutes, since most failures
       // pass (Home Assistant still starting, the photo folder slow to answer).
@@ -54,6 +55,17 @@ export const photoMethods = {
     });
   },
 
+  // The photo as it was saved, fetched once someone zooms in, then swapped in place.
+  _sharpen(img, view) {
+    view.full = true;
+    const full = new Image();
+    full.addEventListener("load", () => {
+      const shown = this.shadowRoot.querySelector(".lbimg");
+      if (shown && this._lb === view) shown.src = full.src;
+    });
+    this._sign(full, `/api/${DOMAIN}/frame/${img.dataset.frame}/full`, () => (view.full = false));
+  },
+
   _sign(img, path, giveUp) {
     // Signed links last a day; sign again in the last hour so a thumbnail never goes stale.
     // Shared by every card on the page (SIGNED), and one request per photo however many
@@ -89,8 +101,8 @@ export const photoMethods = {
 
   _closeLightbox() {
     const from = this._zoom;
-    this._zoom = this._lb = this._marked = this._markBox = this._lbType = null;
-    this._marking = false;
+    this._zoom = this._lb = this._marked = this._markBox = this._lbType = this._boxFor = null;
+    this._marking = this._queue = false;
     this._render(true);
     // Back to the picture it was opened from.
     if (from) this.shadowRoot.querySelector(`[data-zoom="${CSS.escape(from)}"]`)?.focus({ preventScroll: true });
@@ -111,14 +123,21 @@ export const photoMethods = {
       : (this._state(d.hub?.keys.to_review)?.attributes?.items || []).find((x) => String(x.id) === sid);
     // Opened from Activity: it can be corrected there even when it isn't waiting in To review.
     const it = waiting || (this._hidden.has(sid) ? undefined : this._activityItem(sid));
-    if (this._lbType === sid) {
+    const queued = this._queue && this._boxFor === sid;
+    if (queued) {
+      ask = `<div class="lbask" role="group" aria-label="Box"><button data-lb-cant>Can't box it</button>${
+        marked ? `<button data-lb-redo>Redraw</button><button class="lbright" data-lb-next>✓ Next</button>` : ""
+      }</div>`;
+    } else if (this._boxFor === sid) {
+      ask = `<div class="lbask" role="group" aria-label="Box"><button data-lb-skip>Skip the box</button></div>`;
+    } else if (this._lbType === sid) {
       ask = `<div class="lbask" role="group" aria-label="What was it?">
           <input data-lb-typed list="nw-lbnames" placeholder="What was it?" aria-label="What was it?">
-          <datalist id="nw-lbnames">${["Nothing", ...this._reasons(d), ...this._names(d)].map((n) => `<option value="${esc(n)}">`).join("")}</datalist>
+          <datalist id="nw-lbnames">${this._answers(d).map((n) => `<option value="${esc(n)}">`).join("")}</datalist>
           <button data-lb-typecancel>✕</button><button class="lbright" data-lb-typeok>✓ Save</button>
         </div>`;
     } else if (marked || it) {
-      const names = ["Nothing", ...this._reasons(d), ...this._names(d)];
+      const names = this._answers(d);
       ask = `<div class="lbask" role="group" aria-label="What was it?">
           ${marked ? `<button class="lbundo" data-lb-undo>Remove box</button>` : ""}
           <select data-lb-name aria-label="It was"><option value="">${it ? "It was…" : "What was it?"}</option>${
@@ -135,8 +154,10 @@ export const photoMethods = {
         <img class="lbimg" data-frame="${esc(this._zoom)}" alt="${esc(this._zoomAlt || "Sighting")}" draggable="false">
         <div class="lbhint" role="status">${
           this._marking
-            ? "Drag a box around it"
-            : marked
+            ? this._boxFor === sid ? `Drag a box around the ${esc(this._boxName)}` : "Drag a box around it"
+            : queued
+              ? marked ? "Check the box, then ✓" : "Tap to zoom in · Draw a box when ready"
+              : marked
               ? "Box saved. What was it?"
               : "Tap to zoom in · scroll, pinch or + and − to zoom · drag or arrows to move"
         }</div>${ask}
@@ -164,9 +185,17 @@ export const photoMethods = {
     let from = null; // where the box being drawn started
     // What was it? Answered right after the box: the same answers as in the list.
     const leave = () => {
-      this._zoom = this._lb = this._marked = this._markBox = this._lbType = null;
-      this._marking = false;
+      this._zoom = this._lb = this._marked = this._markBox = this._lbType = this._boxFor = null;
+      this._marking = this._queue = false;
     };
+    box.querySelector("[data-lb-cant]")?.addEventListener("click", () => this._nextNeed({ skip: true }));
+    box.querySelector("[data-lb-redo]")?.addEventListener("click", () => {
+      this._marked = this._markBox = this._lb = null;
+      this._marking = true;
+      this._render(true);
+    });
+    box.querySelector("[data-lb-next]")?.addEventListener("click", () => this._nextNeed({ box: this._markBox }));
+    box.querySelector("[data-lb-skip]")?.addEventListener("click", () => this._closeLightbox());
     const typed = box.querySelector("[data-lb-typed]");
     const saveTyped = () => {
       const sid = String(this._zoom);
@@ -258,6 +287,7 @@ export const photoMethods = {
         v.y = Math.max(-my, Math.min(my, v.y));
       }
       img.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.s})`;
+      if (v.s > 1.5 && !v.full) this._sharpen(img, v);
       img.style.cursor = v.s > 1 ? "grab" : "zoom-in";
       placeSaved();
     };
@@ -346,11 +376,23 @@ export const photoMethods = {
         const sid = this._zoom;
         this._marking = false;
         const saved = b.map((v) => Math.round(v * 10000) / 10000);
+        if (this._queue) {
+          // A listed photo: shown on the whole picture to check, saved by ✓.
+          this._marked = sid;
+          this._markBox = saved;
+          this._lb = null;
+          this._render(true);
+          return;
+        }
         // Shown at once (the save to the photo folder can take a second or two): the box stays
         // on the picture and it asks what it was; a failure takes it back.
-        this._marked = sid;
-        this._markBox = saved;
-        this._render(true);
+        this._boxed.add(String(sid));
+        if (this._boxFor === sid) this._closeLightbox(); // asked for after the answer: done
+        else {
+          this._marked = sid;
+          this._markBox = saved;
+          this._render(true);
+        }
         Promise.resolve(this._hass.callService(DOMAIN, "mark_animal", { sighting_id: sid, box: saved })).then(() => {
           this._actStamp = null; // its small picture changed
           this._render();

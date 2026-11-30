@@ -7,7 +7,7 @@
 // Fetched with this file's version, so an update always brings all of the card's files.
 const VERSION = new URL(import.meta.url).search;
 const { NWSprites } = await import(new URL("./neighborhood-watch-sprites.js" + VERSION, import.meta.url).href);
-const { DOMAIN, esc, ago, FOLD_KEY, ACT_PAGE, TYPE_IT, TYPED_RESERVED } = await import(new URL("./neighborhood-watch-card-shared.js" + VERSION, import.meta.url).href);
+const { DOMAIN, esc, ago, FOLD_KEY, ACT_PAGE, TYPE_IT, TYPED_RESERVED, picked } = await import(new URL("./neighborhood-watch-card-shared.js" + VERSION, import.meta.url).href);
 const { STYLE } = await import(new URL("./neighborhood-watch-card-style.js" + VERSION, import.meta.url).href);
 const { photoMethods } = await import(new URL("./neighborhood-watch-card-photo.js" + VERSION, import.meta.url).href);
 const { reviewMethods } = await import(new URL("./neighborhood-watch-card-review.js" + VERSION, import.meta.url).href);
@@ -50,6 +50,7 @@ class NeighborhoodWatchCard extends HTMLElement {
     this._answered = this._answered || new Set(); // answered here: their buttons stay off
     this._hidden = this._hidden || new Map(); // answered in To review: id -> how it was listed then
     this._leaving = this._leaving || new Map(); // the same, while its card is animating away
+    this._boxed = this._boxed || new Set(); // a box was drawn here
     if (this._hass) this._render();
   }
 
@@ -220,21 +221,22 @@ class NeighborhoodWatchCard extends HTMLElement {
     return Array.isArray(r) ? r : [];
   }
 
-  _names(d) {
-    // Everything a sighting can be: the hub lists your animals and every wildlife kind;
-    // older versions fall back to the animals and the wildlife seen so far.
+  _answers(d) {
+    // Everything a sighting can be, the most recently picked here or seen first. The hub lists
+    // your animals and every wildlife kind; older versions fall back to those seen so far.
     const choices = d.hub?.keys.to_review ? this._state(d.hub.keys.to_review)?.attributes?.choices : null;
     const kinds = d.hub?.keys.wildlife ? this._state(d.hub.keys.wildlife)?.attributes?.kinds || {} : {};
     const names =
       Array.isArray(choices) && choices.length
         ? choices
         : [...new Set([...d.animals.map((x) => x.name), ...Object.keys(kinds)])];
-    // Most recently seen first; never-seen ones keep their order after them.
+    const when = picked();
     const seen = {};
     for (const a of d.animals) seen[a.name] = new Date(this._state(a.keys.last_seen)?.state).getTime();
     for (const [name, k] of Object.entries(kinds)) seen[name] = new Date(k?.last_seen).getTime();
-    const at = (n) => (Number.isNaN(seen[n]) || seen[n] == null ? -Infinity : seen[n]);
-    return names.map((n, i) => [n, i]).sort((a, b) => at(b[0]) - at(a[0]) || a[1] - b[1]).map(([n]) => n);
+    const at = (n) => Math.max(when[n] || 0, seen[n] || 0); // never seen or picked: they keep their order, last
+    const all = ["Nothing", ...this._reasons(d), ...names];
+    return all.map((n, i) => [n, i]).sort((a, b) => at(b[0]) - at(a[0]) || a[1] - b[1]).map(([n]) => n);
   }
 
   _signature() {
@@ -331,7 +333,7 @@ class NeighborhoodWatchCard extends HTMLElement {
     const d = this._devices();
     const parts = [];
     this._undoHtml = ""; // set by To review, shown over the page
-    if (show.has("review") && d.hub?.keys.to_review) parts.push(this._review(d));
+    if (show.has("review") && d.hub?.keys.to_review) parts.push(this._review(d), this._needBox(d));
     const unknownSeen = Object.keys(this._state(d.hub?.keys.wildlife)?.attributes?.unknown || {}).length;
     if (show.has("animals") && (d.animals.length || unknownSeen)) parts.push(this._animals(d.animals, d.hub));
     else if (show.has("animals") && d.hub)
@@ -623,6 +625,19 @@ class NeighborhoodWatchCard extends HTMLElement {
         this._note = null;
         this._render(true);
       });
+    all("[data-box-draw]").forEach((el) =>
+      el.addEventListener("click", () => {
+        this._openNeed(el.dataset.boxDraw);
+        this._render(true);
+      })
+    );
+    all("[data-box-skip]").forEach((el) =>
+      el.addEventListener("click", () => {
+        el.disabled = true;
+        this._markNeed(el.dataset.boxSkip, { skip: true });
+        this._render(true);
+      })
+    );
     this._loadFrames(all("img[data-frame]"));
     // Opened from an alert's "Other…" button (page#review): open To review and show it, once.
     if (location.hash === "#review" && !this._reviewShown) {
@@ -676,7 +691,7 @@ class NeighborhoodWatchCard extends HTMLElement {
       try {
         saved = JSON.parse(localStorage.getItem(FOLD_KEY) || "null");
       } catch (e) {}
-      this._foldSet = new Set(saved || ["To review"]);
+      this._foldSet = new Set(saved || ["To review", "Needs a box"]);
     }
     return this._foldSet;
   }

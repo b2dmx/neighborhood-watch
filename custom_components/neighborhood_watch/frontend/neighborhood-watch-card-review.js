@@ -2,7 +2,7 @@
 // Methods of the card (added to it in neighborhood-watch-card.js).
 // Fetched with this file's version, so an update always brings all of the card's files.
 const VERSION = new URL(import.meta.url).search;
-const { DOMAIN, esc, ago, clock, seenText, UNDO_MS, TYPE_IT, listedAs } = await import(new URL("./neighborhood-watch-card-shared.js" + VERSION, import.meta.url).href);
+const { DOMAIN, esc, ago, clock, seenText, UNDO_MS, TYPE_IT, listedAs, PICKED_KEY, picked, needsBox } = await import(new URL("./neighborhood-watch-card-shared.js" + VERSION, import.meta.url).href);
 
 // Material 3 motion: leaving speeds up (250 ms), moving settles in (400 ms).
 const EXIT = { duration: 250, easing: "cubic-bezier(0.3, 0, 0.8, 0.15)", fill: "forwards" };
@@ -38,6 +38,21 @@ export const reviewMethods = {
     const d = this._devices();
     const items = this._state(d.hub?.keys.to_review)?.attributes?.items || [];
     const it = items.find((x) => String(x.id) === sid);
+    const was = it || this._activityItem(sid);
+    const chosen = answer === "right" ? was?.animal : needsBox(answer) || answer === "Nothing" ? answer : null;
+    if (chosen) {
+      try {
+        localStorage.setItem(PICKED_KEY, JSON.stringify({ ...picked(), [chosen]: Date.now() }));
+      } catch (e) {}
+    }
+    // It was said to be empty and wasn't: the photo opens for a box around what is there.
+    if (["Nothing", "No answer"].includes(was?.animal) && needsBox(answer) && !was.v && !this._boxed.has(sid)) {
+      this._zoom = this._boxFor = sid;
+      this._boxName = answer;
+      this._zoomAlt = `Sighting: ${answer} at ${was.where}`;
+      this._lb = null;
+      this._marking = true;
+    }
     // Remembered so its buttons stay off (Recent detections keeps showing the sighting).
     this._answered.add(sid);
     // Gone from To review (after its card has left the screen), until it leaves the list; Home
@@ -51,7 +66,7 @@ export const reviewMethods = {
     // Answered while the list is that long: keep only the newest few hundred.
     for (const old of this._answered) if (this._answered.size > 200) this._answered.delete(old);
     // A note being written stays as it is; otherwise the offer follows the latest correction.
-    if (!this._note?.open) this._note = this._noteFor(d, it || this._activityItem(sid), answer) || this._note;
+    if (!this._note?.open) this._note = this._noteFor(d, was, answer) || this._note;
     this._render(true);
     if (cards.length) this._leave(sid, cards);
     Promise.resolve(this._hass.callService(DOMAIN, "correct", { answer, sighting_id: sid })).catch((err) => {
@@ -143,6 +158,64 @@ export const reviewMethods = {
     this.shadowRoot.querySelector("[data-showall]")?.focus({ preventScroll: true });
   },
 
+  // Answered photos training can't use until the animal is boxed (and not boxed here yet).
+  _needItems(d) {
+    const listed = this._state(d.hub?.keys.to_review)?.attributes?.need_box?.items || [];
+    return listed.filter((it) => !this._boxed.has(String(it.id)));
+  },
+
+  _needBox(d) {
+    const need = this._state(d.hub?.keys.to_review)?.attributes?.need_box;
+    const items = this._needItems(d);
+    if (!items.length) return "";
+    const total = need.total - (need.items.length - items.length);
+    const rows = items.slice(0, this._config.review_limit || 6).map((it) => {
+      const sid = esc(it.id);
+      return `<div class="rev" data-need="${sid}">
+          <img class="thumb" data-frame="${sid}" data-small="1" data-box-draw="${sid}" alt="${esc(it.name)} at ${esc(it.where)}" title="Tap to draw a box" role="button" tabindex="0">
+          <div class="revname"><b>${esc(it.name)}</b></div>
+          <div class="muted small">${esc(it.where)} · <span data-ago="${esc(it.time)}">${ago(it.time)}</span></div>
+          <div class="acts end"><button class="chip" data-box-skip="${sid}">Can't box it</button><button class="chip" data-box-draw="${sid}">Draw box</button></div>
+        </div>`;
+    });
+    return `<div class="section"><h2>Needs a box · ${total}</h2><div class="muted small">Training skips these until the animal is boxed.</div><div class="revgrid">${rows.join("")}</div></div>`;
+  },
+
+  // The photo, ready for a box around the animal; saving it moves on to the next one.
+  _openNeed(sid) {
+    const it = this._needItems(this._devices()).find((x) => String(x.id) === String(sid));
+    if (!it) return false;
+    this._zoom = this._boxFor = String(sid);
+    this._queue = true;
+    this._boxName = it.name;
+    this._zoomAlt = `${it.name} at ${it.where}`;
+    this._lb = this._marked = this._markBox = null;
+    this._marking = true;
+    return true;
+  },
+
+  // A box (or "can't box it") for a listed photo: gone from the list at once.
+  _markNeed(sid, data) {
+    sid = String(sid);
+    this._boxed.add(sid);
+    Promise.resolve(this._hass.callService(DOMAIN, "mark_animal", { sighting_id: sid, ...data })).then(() => {
+      this._actStamp = null; // its small picture changed
+      this._render();
+    }).catch((err) => {
+      this._boxed.delete(sid);
+      alert(`Not saved: ${err.message || err}`);
+      this._render(true);
+    });
+  },
+
+  // From the enlarged photo: save what was decided and open the next one waiting.
+  _nextNeed(data) {
+    this._markNeed(this._zoom, data);
+    const next = this._needItems(this._devices())[0];
+    if (next && this._openNeed(next.id)) this._render(true);
+    else this._closeLightbox();
+  },
+
   _review(d) {
     this._allHtml = "";
     const s = this._state(d.hub.keys.to_review);
@@ -173,7 +246,7 @@ export const reviewMethods = {
       return this._cleared ? `<div class="section"><h2>To review</h2><div class="muted revempty">Nothing waiting</div></div>` : "";
     }
     const limit = this._config.review_limit || 6;
-    const names = ["Nothing", ...this._reasons(d), ...this._names(d)];
+    const names = this._answers(d);
     const options =
       names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join("") +
       `<option value="${TYPE_IT}">Something else (type it)…</option>`;

@@ -27,6 +27,7 @@ async def _guessing_detector(hass, watch, aioclient_mock, accuracy, mode=None):
         json={"ok": True, "model": "trained-5", "names": ["Milo"], "sure": {}, "accuracy": {"Milo": accuracy}},
     )
     aioclient_mock.get("http://vision:8765/inbox", json={"items": []})
+    aioclient_mock.get("http://vision:8765/boxes", json={"total": 0, "items": []})
     watch["sent"].clear()
 
 

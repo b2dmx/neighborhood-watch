@@ -37,6 +37,17 @@ export function dayName(iso) {
   return days === 0 ? "Today" : days === 1 ? "Yesterday" : d.toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" });
 }
 export const UNDO_MS = 60e3; // how long the Undo bar is offered
+export const PICKED_KEY = "neighborhood-watch-card-picked"; // when each answer was last given here
+export const picked = () => {
+  try {
+    return JSON.parse(localStorage.getItem(PICKED_KEY) || "{}") || {};
+  } catch (e) {
+    return {};
+  }
+};
+// Answers that say there is something to draw a box around.
+export const needsBox = (answer) =>
+  !["right", "unsure", "wrong", "other", "Nothing", "Leaves or wind", "Bug or spider", "Light or shadow"].includes(answer);
 export const TYPE_IT = "__type__"; // the "It was…" choice that opens a box to type an answer
 // How a sighting is listed in To review: a change means it's waiting again after an answer.
 export const listedAs = (it) => `${it.animal}|${it.confidence}`;
