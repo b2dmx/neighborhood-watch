@@ -284,3 +284,30 @@ def test_photos_that_fooled_it_are_trained_on_first_and_where_it_saw_something(t
         assert f"fooled{i}" in stems and f"fooled{i}_r1" in stems and f"fooled{i}_t0" in stems
         (tile,) = [p for p in (tmp_path / "data" / "labels" / "train").glob(f"fooled{i}_t*.txt")]
         assert tile.read_text() == ""  # background: no boxes
+
+
+def test_a_box_where_the_detector_keeps_seeing_things_that_arent_there_is_not_trusted(tmp_path):
+    spot = (800, 800, 860, 860)
+
+    def empty(sid, hour, camera="yard"):
+        s = _sample(tmp_path, sid, False, detector=_seen(0.5, spot), camera=camera)
+        s.time = f"2026-01-01T{hour:02d}:00:00"
+        return s
+
+    emptied = [empty(f"e{i}", i) for i in range(train.SPOT_VISITS)]
+    spots = train.false_spots([*emptied, empty("elsewhere", 9, "garage")])
+    assert list(spots) == ["yard"] and len(spots["yard"]) == 1  # three visits there; one is not enough
+    # Two photos from one visit are one visit.
+    assert train.false_spots([empty("a", 1), empty("b", 1), empty("c", 1)]) == {}
+
+    def animal(sid, **meta):
+        s = _sample(tmp_path, sid, True, camera="yard", **meta)
+        train.place_animal(s, [], 1000, 1000, spots)
+        return s
+
+    there = animal("there", detector=_seen(0.8, spot))
+    assert not there.solid and there.why == "spot" and train.needs_box(there)
+    mine = animal("mine", detector=_seen(0.8, spot), user_box=[0.8, 0.8, 0.86, 0.86])
+    assert mine.solid and mine.why == ""  # you drew it: it counts there
+    elsewhere = animal("elsewhere", detector=_seen(0.8, (100, 100, 300, 300)))
+    assert elsewhere.solid

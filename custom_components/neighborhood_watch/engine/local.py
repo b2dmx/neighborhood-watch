@@ -106,7 +106,7 @@ class LocalMixin:
         if not isinstance(body, dict) or not isinstance(body.get("items"), list):
             return
         listed = [
-            {key: str(item.get(key) or "") for key in ("id", "day", "name", "camera", "time")}
+            {key: str(item.get(key) or "") for key in ("id", "day", "name", "camera", "time", "why")}
             for item in body["items"]
             if isinstance(item, dict)
         ]
@@ -132,6 +132,7 @@ class LocalMixin:
             "items": [
                 {
                     "id": i["id"], "name": i["name"], "time": i["time"],
+                    **({"why": i["why"]} if i["why"] else {}),
                     "where": self.cameras[i["camera"]].name if i["camera"] in self.cameras else i["camera"],
                 }
                 for i in self.need_box[:limit]

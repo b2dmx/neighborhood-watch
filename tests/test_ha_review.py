@@ -630,5 +630,5 @@ async def test_card_pictures_are_small_and_kept_ready_and_full_is_on_request(has
     for variant in ("crop", "", "full"):
         picture = await engine.async_picture(row["day"], row["id"], variant)
         sizes[variant] = Picture.open(BytesIO(picture)).size
-    assert max(sizes["crop"]) <= 640 and max(sizes[""]) == 1600 and sizes["full"] == (3840, 2160)
+    assert max(sizes["crop"]) <= 640 and max(sizes[""]) == 1280 and sizes["full"] == (3840, 2160)
     assert [key[2] for key in engine._pictures] == ["crop", ""]  # full photos aren't held

@@ -2,7 +2,7 @@
 // Methods of the card (added to it in neighborhood-watch-card.js).
 // Fetched with this file's version, so an update always brings all of the card's files.
 const VERSION = new URL(import.meta.url).search;
-const { DOMAIN, SIGNED, SIGNING, esc, TYPE_IT } = await import(new URL("./neighborhood-watch-card-shared.js" + VERSION, import.meta.url).href);
+const { DOMAIN, SIGNED, SIGNING, esc, TYPE_IT, keepSigned } = await import(new URL("./neighborhood-watch-card-shared.js" + VERSION, import.meta.url).href);
 
 export const photoMethods = {
   _loadFrames(images) {
@@ -10,6 +10,10 @@ export const photoMethods = {
       // "crop": cut to the animal the local detector found; the full frame otherwise.
       // v: changes when a box is drawn, so the browser doesn't show the crop it kept.
       const version = img.dataset.v ? `?v=${img.dataset.v}` : "";
+      if (img.classList.contains("thumb")) {
+        img.loading = "lazy"; // a folded section's pictures wait until it is opened
+        img.decoding = "async";
+      }
       const variant = img.dataset.crop ? "/crop" : img.dataset.small ? "/small" : "";
       const path = `/api/${DOMAIN}/frame/${img.dataset.frame}${variant}${version}`;
       // A frame that won't load shows its fallback picture or is marked broken, and isn't
@@ -48,6 +52,7 @@ export const photoMethods = {
         this._tries.set(path, tries + 1);
         delete this._signed[path];
         SIGNED.delete(path);
+        keepSigned(); // (an old link that no longer works is not kept)
         setTimeout(() => img.isConnected && this._sign(img, path, giveUp), tries ? 6000 : 2000);
       });
       img.addEventListener("load", () => this._tries?.delete(path));
@@ -86,6 +91,7 @@ export const photoMethods = {
           for (const [p, c] of Object.entries(this._signed)) if (c.exp <= now) delete this._signed[p];
           const link = { url: r.path, exp: now + 86400e3 };
           SIGNED.set(path, link);
+          keepSigned();
           return link;
         })
         .finally(() => SIGNING.delete(path));
@@ -97,6 +103,16 @@ export const photoMethods = {
         if (img.isConnected) img.src = link.url;
       })
       .catch(() => (giveUp ? giveUp() : img.classList.add("broken")));
+  },
+
+  // A photo asked for before it is needed (the next one to box): the browser keeps it.
+  _preload(sid) {
+    this._pre = this._pre || new Map();
+    if (this._pre.has(sid)) return;
+    const img = new Image();
+    this._pre.set(sid, img);
+    for (const old of this._pre.keys()) if (this._pre.size > 6) this._pre.delete(old);
+    this._sign(img, `/api/${DOMAIN}/frame/${sid}`, () => this._pre.delete(sid));
   },
 
   _closeLightbox() {
@@ -179,6 +195,8 @@ export const photoMethods = {
         return;
       }
       if (ev.target !== box && !ev.target.closest(".lbclose")) return;
+      // A drag that ended beside the picture still ends in a click there: not a close.
+      if (ev.target === box && Date.now() - (this._gestureAt || 0) < 500) return;
       this._closeLightbox();
     });
     const outline = box.querySelector(".lbbox");
@@ -190,7 +208,7 @@ export const photoMethods = {
     };
     box.querySelector("[data-lb-cant]")?.addEventListener("click", () => this._nextNeed({ skip: true }));
     box.querySelector("[data-lb-redo]")?.addEventListener("click", () => {
-      this._marked = this._markBox = this._lb = null;
+      this._marked = this._markBox = null;
       this._marking = true;
       this._render(true);
     });
@@ -258,6 +276,12 @@ export const photoMethods = {
         .finally(() => this._zoom === sid && this._render(true));
     });
     const img = box.querySelector(".lbimg");
+    // A listed photo's small picture is already on the page: it shows at once, drawing can
+    // begin, and the larger one replaces it when it arrives.
+    if (this._queue) {
+      const small = this.shadowRoot.querySelector(`img[data-small][data-frame="${CSS.escape(String(this._zoom))}"]`);
+      if (small?.complete && small.naturalWidth && !img.src) img.src = small.src;
+    }
     // Kept on the card, so a redraw while it's open (a new sighting) keeps the zoom.
     const v = (this._lb = this._lb || { s: 1, x: 0, y: 0 });
     // The box that was just saved, shown over the picture (only while it isn't zoomed).
@@ -265,7 +289,7 @@ export const photoMethods = {
       if (from) return;
       const saved = this._marked === this._zoom ? this._markBox : null;
       const r = img.getBoundingClientRect();
-      if (!saved || v.s > 1 || !r.width) {
+      if (!saved || !r.width) {
         outline.hidden = true;
         return;
       }
@@ -312,6 +336,11 @@ export const photoMethods = {
     const down = new Map();
     let moved = false;
     let pinch = 0;
+    let mid = null;
+    const pair = () => {
+      const [p, q] = [...down.values()];
+      return { dist: Math.hypot(p.x - q.x, p.y - q.y), x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
+    };
     const drawBox = (ev) => {
       // Relative to the lightbox: it may not start at the page's corner (a card inside a
       // container shifts it), and its pointer coordinates are the page's.
@@ -328,16 +357,22 @@ export const photoMethods = {
       } catch {
         // already gone (a very quick tap): it still counts
       }
+      down.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      if (down.size === 2) {
+        // A second finger: zoom and move, even while drawing (a box begun is dropped).
+        from = null;
+        outline.hidden = true;
+        moved = true;
+        const p = pair();
+        pinch = p.dist;
+        mid = { x: p.x, y: p.y };
+        return;
+      }
       if (this._marking) {
         from = { x: ev.clientX, y: ev.clientY, id: ev.pointerId };
         return;
       }
-      down.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
       if (down.size === 1) moved = false;
-      if (down.size === 2) {
-        const [a, b] = [...down.values()];
-        pinch = Math.hypot(a.x - b.x, a.y - b.y);
-      }
     });
     img.addEventListener("pointermove", (ev) => {
       if (from && ev.pointerId === from.id) return drawBox(ev);
@@ -346,13 +381,18 @@ export const photoMethods = {
       const now = { x: ev.clientX, y: ev.clientY };
       down.set(ev.pointerId, now);
       if (down.size === 2) {
-        const [a, b] = [...down.values()];
-        const dist = Math.hypot(a.x - b.x, a.y - b.y);
-        if (pinch) zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, (v.s * dist) / pinch);
-        pinch = dist;
+        const p = pair();
+        if (pinch && mid) {
+          v.x += p.x - mid.x;
+          v.y += p.y - mid.y;
+          zoomAt(p.x, p.y, (v.s * p.dist) / pinch);
+        }
+        pinch = p.dist;
+        mid = { x: p.x, y: p.y };
         moved = true;
         return;
       }
+      if (this._marking) return; // one finger is drawing (above), or has nothing to do
       if (Math.abs(now.x - was.x) + Math.abs(now.y - was.y) > 0) {
         if (Math.hypot(now.x - was.x, now.y - was.y) > 3) moved = true;
         v.x += now.x - was.x;
@@ -361,7 +401,9 @@ export const photoMethods = {
       }
     });
     const up = (ev) => {
+      const had = down.delete(ev.pointerId);
       if (from && ev.pointerId === from.id) {
+        this._gestureAt = Date.now();
         // The box, as fractions of the picture as it is shown (zoomed or not).
         const r = img.getBoundingClientRect();
         const f = (v, start, size) => Math.max(0, Math.min(1, (v - start) / size));
@@ -377,10 +419,9 @@ export const photoMethods = {
         this._marking = false;
         const saved = b.map((v) => Math.round(v * 10000) / 10000);
         if (this._queue) {
-          // A listed photo: shown on the whole picture to check, saved by ✓.
+          // A listed photo: shown on the picture to check, saved by ✓.
           this._marked = sid;
           this._markBox = saved;
-          this._lb = null;
           this._render(true);
           return;
         }
@@ -403,9 +444,12 @@ export const photoMethods = {
         });
         return;
       }
-      if (!down.delete(ev.pointerId)) return;
+      if (!had) return;
+      if (moved) this._gestureAt = Date.now();
       pinch = 0;
+      mid = null;
       if (down.size || moved || ev.type === "pointercancel") return;
+      if (this._marking) return; // a tap while drawing is nothing
       // A tap: zoom in where it landed, or back out.
       if (v.s > 1) {
         v.s = 1;

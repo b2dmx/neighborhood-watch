@@ -78,7 +78,7 @@ def set_label(root: Path, day: str, sid: str, label: str | None, how: str, reaso
     return True
 
 
-VIEW_SIDE = 1600  # the enlarged photo, before zooming in
+VIEW_SIDE = 1280  # the enlarged photo, before zooming in (a phone's screen is no wider)
 CARD_SIDE = 640  # the small pictures on the card
 
 
@@ -243,22 +243,53 @@ def shrink(content: bytes, side: int, quality: int = 82) -> bytes:
     return out.getvalue()
 
 
-def read_view(root: Path, day: str, sid: str) -> bytes | None:
+def read_view(root: Path, day: str, sid: str, frame: bytes | None = None) -> bytes | None:
     """The whole photo at a size for a screen."""
-    frame = read_frame(root, day, sid)
+    frame = frame or read_frame(root, day, sid)
     return None if frame is None else shrink(frame, VIEW_SIDE)
 
 
-def read_thumb(root: Path, day: str, sid: str) -> bytes | None:
+def read_thumb(root: Path, day: str, sid: str, frame: bytes | None = None) -> bytes | None:
     """The whole photo at the size the cards show it."""
-    frame = read_frame(root, day, sid)
+    frame = frame or read_frame(root, day, sid)
     return None if frame is None else shrink(frame, CARD_SIDE)
 
 
-def read_small(root: Path, day: str, sid: str) -> bytes | None:
-    """The crop around the animal at the size the cards show it."""
-    crop = read_crop(root, day, sid)
-    return None if crop is None else shrink(crop, CARD_SIDE)
+def read_small(root: Path, day: str, sid: str, frame: bytes | None = None) -> bytes | None:
+    """The crop around the animal at the size the cards show it: cut and shrunk in one go,
+    decoding the photo no larger than that needs (a 4K frame is slow on a small computer)."""
+    from PIL import Image  # noqa: PLC0415
+
+    frame = frame or read_frame(root, day, sid)
+    if frame is None:
+        return None
+    try:
+        with Image.open(BytesIO(frame)) as img:
+            width, height = img.size
+            area = _crop_area(_read_meta(root, day, sid), width, height)
+            if area is None:
+                return shrink(frame, CARD_SIDE)
+            for k in (8, 4, 2):  # a JPEG can be decoded at 1/8, 1/4 or 1/2 size
+                if (area[2] - area[0]) / k >= CARD_SIDE:
+                    img.draft("RGB", (width // k, height // k))
+                    break
+            scale = img.width / width
+            crop = img.convert("RGB").crop(tuple(int(v * scale) for v in area))
+            crop.thumbnail((CARD_SIDE, CARD_SIDE))
+            out = BytesIO()
+            crop.save(out, "JPEG", quality=82)
+    except Exception:  # noqa: BLE001 - no metadata, an odd box or a bad image: the whole frame
+        return shrink(frame, CARD_SIDE)
+    return out.getvalue()
+
+
+def read_variants(root: Path, day: str, sid: str, variants: list[str]) -> dict[str, bytes]:
+    """Several sizes of one photo, reading it once: "crop", "small", or "" (screen size)."""
+    frame = read_frame(root, day, sid)
+    if frame is None:
+        return {}
+    make = {"crop": read_small, "small": read_thumb, "": read_view}
+    return {v: p for v in variants if v in make and (p := make[v](root, day, sid, frame))}
 
 
 def read_box(root: Path, day: str, sid: str, box: list[float] | None) -> bytes | None:
@@ -281,17 +312,19 @@ def read_box(root: Path, day: str, sid: str, box: list[float] | None) -> bytes |
     return out.getvalue()
 
 
-def read_crop(root: Path, day: str, sid: str) -> bytes | None:
-    """The frame cropped to the animal (padded), or the whole frame when nobody says where
-    it is. The local detector's box is used when it agrees with where the AI saw the animal
-    (or the AI didn't say); otherwise the AI's."""
-    from PIL import Image  # noqa: PLC0415
-
-    frame = read_frame(root, day, sid)
-    if frame is None:
-        return None
+def _read_meta(root: Path, day: str, sid: str) -> dict:
     try:
         meta = json.loads((root / day / f"{sid}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return meta if isinstance(meta, dict) else {}
+
+
+def _crop_area(meta: dict, width: int, height: int) -> tuple[int, int, int, int] | None:
+    """Where to cut the animal out of a frame of this size (padded), or None for the whole
+    frame when nobody says where it is. The local detector's box is used when it agrees with
+    where the AI saw the animal (or the AI didn't say); otherwise the AI's."""
+    try:
         det = meta.get("detector") or {}
         boxes = det.get("boxes") or []
         # Where a person marked the animal wins over where the AI said it was.
@@ -299,34 +332,50 @@ def read_crop(root: Path, day: str, sid: str) -> bytes | None:
         if meta.get("user_box"):
             boxes = []
         if not boxes and not ai_box:
-            return frame
+            return None
         size = det.get("size") or [None, None]
+        # Detector boxes are in the camera's own resolution; the saved frame may be smaller.
+        sx = width / (size[0] or width)
+        sy = height / (size[1] or height)
+        found = [
+            (b["box"][0] * sx, b["box"][1] * sy, b["box"][2] * sx, b["box"][3] * sy, b.get("confidence", 0))
+            for b in boxes
+        ]
+        if ai_box:
+            ai = (ai_box[0] * width, ai_box[1] * height, ai_box[2] * width, ai_box[3] * height)
+            overlapping = [b for b in found if _overlap(b, ai) > 0]
+            found = overlapping or [(*ai, 0)]
+        x1, y1, x2, y2, _ = max(found, key=lambda b: b[4])
+        if meta.get("user_box"):  # you said exactly where it is: close in on that
+            side = max(y2 - y1, (x2 - x1) * 3 / 4) * 1.2
+        else:
+            side = max(x2 - x1, y2 - y1) * 1.8
+        side = max(side, min(width, height) * 0.25)
+        cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
+        w, h = min(side * 4 / 3, width), min(side, height)
+        left = min(max(cx - w / 2, 0), width - w)
+        top = min(max(cy - h / 2, 0), height - h)
+        return int(left), int(top), int(left + w), int(top + h)
+    except Exception:  # noqa: BLE001 - an odd box: the whole frame
+        return None
+
+
+def read_crop(root: Path, day: str, sid: str) -> bytes | None:
+    """The frame cropped to the animal (padded), or the whole frame when nobody says where
+    it is (see _crop_area)."""
+    from PIL import Image  # noqa: PLC0415
+
+    frame = read_frame(root, day, sid)
+    if frame is None:
+        return None
+    try:
         with Image.open(BytesIO(frame)) as img:
-            # Detector boxes are in the camera's own resolution; the saved frame may be smaller.
-            sx = img.width / (size[0] or img.width)
-            sy = img.height / (size[1] or img.height)
-            found = [
-                (b["box"][0] * sx, b["box"][1] * sy, b["box"][2] * sx, b["box"][3] * sy, b.get("confidence", 0))
-                for b in boxes
-            ]
-            if ai_box:
-                ai = (ai_box[0] * img.width, ai_box[1] * img.height, ai_box[2] * img.width, ai_box[3] * img.height)
-                overlapping = [b for b in found if _overlap(b, ai) > 0]
-                found = overlapping or [(*ai, 0)]
-            x1, y1, x2, y2, _ = max(found, key=lambda b: b[4])
-            if meta.get("user_box"):  # you said exactly where it is: close in on that
-                side = max(y2 - y1, (x2 - x1) * 3 / 4) * 1.2
-            else:
-                side = max(x2 - x1, y2 - y1) * 1.8
-            side = max(side, min(img.width, img.height) * 0.25)
-            cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
-            w, h = min(side * 4 / 3, img.width), min(side, img.height)
-            left = min(max(cx - w / 2, 0), img.width - w)
-            top = min(max(cy - h / 2, 0), img.height - h)
-            crop = img.convert("RGB").crop((int(left), int(top), int(left + w), int(top + h)))
+            area = _crop_area(_read_meta(root, day, sid), img.width, img.height)
+            if area is None:
+                return frame
             buffer = BytesIO()
-            crop.save(buffer, "JPEG", quality=88)
-    except Exception:  # noqa: BLE001 - no metadata, an odd box or a bad image: the whole frame
+            img.convert("RGB").crop(area).save(buffer, "JPEG", quality=88)
+    except Exception:  # noqa: BLE001 - a bad image: the whole frame
         return frame
     return buffer.getvalue()
 

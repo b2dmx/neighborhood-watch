@@ -563,7 +563,7 @@ def waiting_for_box() -> list[dict]:
 
                 _waiting["rows"] = [
                     {"day": s.jpg.parent.name, "id": s.jpg.stem, "name": s.name,
-                     "camera": str(s.meta.get("camera") or ""), "time": s.time}
+                     "camera": str(s.meta.get("camera") or ""), "time": s.time, "why": s.why}
                     for s in listing(DATASET, WORK, _sizes)
                 ] if DATASET.is_dir() else []
             except Exception as err:  # noqa: BLE001 - listed again next time

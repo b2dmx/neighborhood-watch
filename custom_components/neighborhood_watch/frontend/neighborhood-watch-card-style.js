@@ -6,10 +6,10 @@ export const STYLE = `
   img.broken { opacity: .3; }
   .thumb.gone { display: flex; align-items: center; justify-content: center; font-size: .8em; color: var(--secondary-text-color); border: 1px dashed var(--divider-color); box-sizing: border-box; }
   .part { display: contents; }
-  .lbmark { position: absolute; top: 12px; left: 14px; z-index: 2; min-height: 40px; padding: 0 16px; border-radius: 999px; border: none; font: inherit; font-weight: 500; cursor: pointer; background: var(--secondary-background-color); color: var(--primary-text-color); }
+  .lbmark { position: absolute; top: max(12px, calc(env(safe-area-inset-top, 0px) + 8px)); left: max(14px, env(safe-area-inset-left, 0px)); z-index: 2; min-height: 44px; touch-action: manipulation; padding: 0 16px; border-radius: 999px; border: none; font: inherit; font-weight: 500; cursor: pointer; background: var(--secondary-background-color); color: var(--primary-text-color); }
   .lbmark[aria-pressed="true"] { background: var(--primary-color); color: var(--text-primary-color, #fff); }
-  .lbask { position: absolute; bottom: 52px; left: 50%; transform: translateX(-50%); z-index: 2; width: max-content; display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; max-width: 94%; }
-  .lbask button, .lbask select { min-height: 40px; border-radius: 999px; padding: 0 16px; border: none; font: inherit; font-weight: 500; cursor: pointer; background: var(--secondary-background-color); color: var(--primary-text-color); }
+  .lbask { position: absolute; bottom: calc(52px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); z-index: 2; width: max-content; display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; max-width: 94%; }
+  .lbask button, .lbask select { touch-action: manipulation; min-height: 44px; border-radius: 999px; padding: 0 16px; border: none; font: inherit; font-weight: 500; cursor: pointer; background: var(--secondary-background-color); color: var(--primary-text-color); }
   .lbask .lbright { background: var(--primary-color); color: var(--text-primary-color, #fff); }
   .lbask select { border: 1px solid var(--divider-color); }
   .lbask button:focus-visible, .lbask select:focus-visible, .lbmark:focus-visible, .lbclose:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
@@ -103,6 +103,7 @@ export const STYLE = `
   .revname { font-size: .95em; overflow-wrap: anywhere; }
   .rev[data-need] .thumb { object-fit: contain; background: #000; }  /* the whole photo: the animal may be at its edge */
   .rev[data-need] .acts { justify-content: flex-end; }
+  .rev .why { color: var(--warning-color, #ffa600); }
   .small { font-size: .8em; }
   .rev .acts { gap: 4px; }
   .rev .acts { margin-top: auto; }  /* answers line up when one title wraps */
@@ -114,17 +115,17 @@ export const STYLE = `
   .allhead h2 { margin: 0; }
   .allclose { font-size: 22px; width: 40px; height: 40px; border-radius: 50%; border: none; background: var(--secondary-background-color); color: var(--primary-text-color); cursor: pointer; }
   .allclose:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
-  .lightbox { position: fixed; inset: 0; z-index: 10; background: color-mix(in srgb, var(--primary-background-color) 92%, transparent); display: flex; align-items: center; justify-content: center; overflow: hidden; }
-  .lbimg { max-width: 96vw; max-height: 92vh; border-radius: 8px; cursor: zoom-in; touch-action: none; user-select: none; -webkit-user-select: none; transform-origin: center; }
+  .lightbox { position: fixed; inset: 0; z-index: 10; touch-action: none; overscroll-behavior: contain; background: color-mix(in srgb, var(--primary-background-color) 92%, transparent); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .lbimg { max-width: 96vw; max-height: 92vh; max-height: 92dvh; border-radius: 8px; cursor: zoom-in; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-user-drag: none; transform-origin: center; }
   .lightbox.asking .lbimg { max-height: calc(100vh - 220px); max-height: calc(100dvh - 220px); }
-  .lbhint { position: absolute; z-index: 2; bottom: 12px; left: 50%; transform: translateX(-50%); padding: 4px 12px; border-radius: 999px; background: var(--secondary-background-color); color: var(--primary-text-color); font-size: .8em; pointer-events: none; width: max-content; max-width: calc(100% - 24px); box-sizing: border-box; text-align: center; }
-  .lbclose { position: absolute; z-index: 2; top: 12px; right: 14px; font-size: 22px; width: 40px; height: 40px; border-radius: 50%; border: none; background: var(--secondary-background-color); color: var(--primary-text-color); cursor: pointer; }
+  .lbhint { position: absolute; z-index: 2; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); padding: 4px 12px; border-radius: 999px; background: var(--secondary-background-color); color: var(--primary-text-color); font-size: .8em; pointer-events: none; width: max-content; max-width: calc(100% - 24px); box-sizing: border-box; text-align: center; }
+  .lbclose { position: absolute; z-index: 2; top: max(12px, calc(env(safe-area-inset-top, 0px) + 8px)); right: max(14px, env(safe-area-inset-right, 0px)); font-size: 22px; width: 44px; height: 44px; touch-action: manipulation; border-radius: 50%; border: none; background: var(--secondary-background-color); color: var(--primary-text-color); cursor: pointer; }
   .thumb.broken { opacity: .3; }
   .acts { display: flex; gap: 6px; align-items: center; margin-top: 4px; flex-wrap: wrap; }
   input[data-folder] { flex: 1; min-width: 180px; font: inherit; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--divider-color); background: transparent; color: var(--primary-text-color); }
   select { font: inherit; padding: 4px 8px; border-radius: 999px; border: 1px solid var(--divider-color); background: transparent; color: var(--primary-text-color); color-scheme: light dark; min-height: 32px; }
   select option { background-color: var(--primary-background-color, #111); color: var(--primary-text-color); }
-  @media (max-width: 500px) { .lbask { width: calc(100% - 24px); max-width: none; bottom: 60px; } .lbask select { flex: 1 1 100%; } }
+  @media (max-width: 500px) { .lbask { width: calc(100% - 24px); max-width: none; bottom: calc(60px + env(safe-area-inset-bottom, 0px)); } .lbask select { flex: 1 1 100%; } }
   @container (max-width: 500px) { .grid { grid-template-columns: repeat(__SMALLCOLS__, minmax(0, 1fr)); } }
   /* Bars and buttons over photos are solid, even when the theme's card colour is see-through. */
   .note, .lbask button, .lbask select, .lbask input { background: var(--primary-background-color, #1c1c1c); }

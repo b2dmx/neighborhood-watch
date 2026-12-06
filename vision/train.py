@@ -6,7 +6,8 @@ the Home Assistant integration saves (NW_DATASET/<date>/<id>.jpg + <id>.json).
    you drew comes first. An animal photo is trained on only when the animal's box is solid:
    drawn by you, or scored at least SOLID_BOX. The others are left out (a guessed box would
    teach a patch of background as that animal), and the confirmed ones are listed as
-   needing a box (GET /boxes, the card's "Needs a box").
+   needing a box (GET /boxes, the card's "Needs a box"). A box in a false spot (where the
+   detector keeps seeing an animal on photos you said were empty) counts only if you drew it.
    Photos marked empty become background images (no boxes). Those you answered where the
    detector had seen an animal come first and are repeated.
    Each animal photo's main box is named after what it was (your answer, or the AI's when it
@@ -70,6 +71,8 @@ CLEAR_FLOOR = 0.5  # a person or vehicle scored below this never clears a photo 
 SOLID_BOX = 0.35  # a detector's box scored at least this is taken as where the animal is
 FOOLED_FROM = 0.2  # an "animal" scored this high on a photo you said had none fooled the detector
 FOOLED_REPEAT = 2  # such a photo is shown to the training this many times
+SPOT_VISITS = 3  # a false spot: an "animal" at the same place on a camera in this many visits you said were empty
+SPOT_OVERLAP = 0.4  # how much two boxes must overlap to be the same place
 MAX_TILES = int(os.environ.get("NW_TILES", "8"))
 COCO_ANIMALS = list(range(14, 24))  # bird cat dog horse sheep cow elephant bear zebra giraffe
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -130,6 +133,7 @@ class Sample:
     name: str = ""  # what the animal is (your answer, else the AI's), title case
     main: int = -1  # which box is that animal (the others are just "animal")
     solid: bool = False  # its animal box is good enough to teach from (place_animal)
+    why: str = ""  # "spot" when its box is in a false spot (it is not solid then)
     others: list = field(default_factory=list)  # people and vehicles: [x1, y1, x2, y2, kind]
 
     @property
@@ -227,15 +231,50 @@ def _iou(a, b) -> float:
     return inter / union if union > 0 else 0.0
 
 
-def place_animal(s: Sample, found: list, w: int, h: int) -> None:
+def false_spots(samples: list[Sample]) -> dict[str, list[list[float]]]:
+    """Places (0-1 of the frame, per camera) where the detector keeps seeing an animal on
+    photos you answered as having none: a rock, a shadow, a toy. A box there on an animal
+    photo is more likely that than the animal."""
+    found: dict[str, list[tuple[list[float], tuple]]] = {}
+    for s in samples:
+        if s.animal or s.trust != "confirmed":
+            continue
+        size = (s.meta.get("detector") or {}).get("size") or []
+        if not (len(size) == 2 and all(size)):
+            continue
+        for x1, y1, x2, y2, _c in [b for b in stored_boxes(s, 1, 1) if b[4] >= FOOLED_FROM]:  # 0-1 of the frame
+            found.setdefault(str(s.meta.get("camera") or ""), []).append(([x1, y1, x2, y2], burst(s)))
+    spots: dict[str, list[list[float]]] = {}
+    for camera, boxes in found.items():
+        groups: list[tuple[list[float], set]] = []
+        for box, visit in boxes:
+            for place, visits in groups:
+                if _iou(box, place) >= SPOT_OVERLAP:
+                    visits.add(visit)
+                    break
+            else:
+                groups.append((box, {visit}))
+        if places := [place for place, visits in groups if len(visits) >= SPOT_VISITS]:
+            spots[camera] = places
+    return spots
+
+
+def place_animal(s: Sample, found: list, w: int, h: int, spots: dict | None = None) -> None:
     """Fill s.boxes, s.main and s.solid from your box, the teacher's (found) and the
-    detector's stored ones. Solid: you drew it, or a detector scored it at least SOLID_BOX.
-    Anything less is a guess at where the animal is, which would teach a patch of background
-    as that animal."""
+    detector's stored ones. Solid: you drew it, or a detector scored it at least SOLID_BOX,
+    and it isn't in a false spot (a place the detector keeps seeing an animal that you say
+    isn't there: only a box you drew counts there). Anything less is a guess at where the
+    animal is, which would teach a patch of background as that animal."""
     mine = user_box(s, w, h)
     s.boxes = merge(mine + [list(b) for b in found] + stored_boxes(s, w, h))
     s.main = main_box(s, w, h)
     s.solid = s.main >= 0 and (bool(mine) or s.boxes[s.main][4] >= SOLID_BOX)
+    s.why = ""
+    if s.solid and not mine:
+        x1, y1, x2, y2 = s.boxes[s.main][:4]
+        box = [x1 / w, y1 / h, x2 / w, y2 / h]
+        if any(_iou(box, spot) >= 0.3 for spot in (spots or {}).get(str(s.meta.get("camera") or ""), [])):
+            s.solid, s.why = False, "spot"
 
 
 def needs_box(s: Sample) -> bool:
@@ -251,7 +290,9 @@ def waiting_for_box(dataset: Path, work: Path, sizes: dict) -> list[Sample]:
 
     cache = read_json(work / "train" / "labels-cache.json", {})
     out = []
-    for s in load_samples(dataset):
+    everything = load_samples(dataset)
+    spots = false_spots(everything)
+    for s in everything:
         if not (s.animal and s.trust == "confirmed"):
             continue
         if s.id not in sizes:
@@ -260,7 +301,7 @@ def waiting_for_box(dataset: Path, work: Path, sizes: dict) -> list[Sample]:
                     sizes[s.id] = im.size
             except OSError:
                 continue
-        place_animal(s, (cache.get(s.id) or {}).get("boxes", []), *sizes[s.id])
+        place_animal(s, (cache.get(s.id) or {}).get("boxes", []), *sizes[s.id], spots)
         if needs_box(s):
             out.append(s)
     return sorted(out, key=lambda s: s.time, reverse=True)
@@ -295,11 +336,12 @@ def teacher_boxes(samples: list[Sample], work: Path, imgsz: int, device: str, st
                           for b, c in zip(r.boxes.xyxy.tolist(), r.boxes.conf.tolist())],
             }
         write_json(cache_path, cache)
+    spots = false_spots(samples)
     for s in samples:
         if s.animal:
             with Image.open(s.jpg) as im:
                 size = im.size
-            place_animal(s, (cache.get(s.id) or {}).get("boxes", []), *size)
+            place_animal(s, (cache.get(s.id) or {}).get("boxes", []), *size, spots)
 
 
 def other_boxes(samples: list[Sample], work: Path, imgsz: int, device: str, status) -> None:
@@ -881,6 +923,7 @@ def run(args: argparse.Namespace) -> int:
             "train_boxes": sum(len(s.boxes) for s in boxed),
             "unboxed_confirmed_animals": len(unboxed),
             "waiting_for_a_box": sum(needs_box(s) for s in samples),
+            "in_false_spots": sum(s.why == "spot" for s in samples),
             "train_fooled": sum(bool(fooled_boxes(s, 1, 1)) for s in train),
             "eval_animals": sum(s.animal for s in evals),
             "eval_empty": sum(not s.animal for s in evals),

@@ -175,6 +175,7 @@ export const reviewMethods = {
           <img class="thumb" data-frame="${sid}" data-small="1" data-box-draw="${sid}" alt="${esc(it.name)} at ${esc(it.where)}" title="Tap to draw a box" role="button" tabindex="0">
           <div class="revname"><b>${esc(it.name)}</b></div>
           <div class="muted small">${esc(it.where)} · <span data-ago="${esc(it.time)}">${ago(it.time)}</span></div>
+          ${it.why === "spot" ? `<div class="small why">It often sees an animal here when there isn't one: check the box is on the animal.</div>` : ""}
           <div class="acts end"><button class="chip" data-box-skip="${sid}">Can't box it</button><button class="chip" data-box-draw="${sid}">Draw box</button></div>
         </div>`;
     });
@@ -191,6 +192,8 @@ export const reviewMethods = {
     this._zoomAlt = `${it.name} at ${it.where}`;
     this._lb = this._marked = this._markBox = null;
     this._marking = true;
+    const next = this._needItems(this._devices()).find((x) => String(x.id) !== String(sid));
+    if (next) this._preload(String(next.id));
     return true;
   },
 

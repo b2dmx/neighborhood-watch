@@ -85,7 +85,7 @@ WAKE_EVERY = 240  # in watch hours the local detector is kept loaded (it unloads
 LOCAL_HIGH = 0.9
 LOCAL_MEDIUM = 0.7
 TINY_ANIMAL = 0.004  # share of the picture's area
-PICTURES_KEPT = 40 * 1024 * 1024  # bytes of card-sized photos held ready in memory
+PICTURES_KEPT = 96 * 1024 * 1024  # bytes of card-sized photos held ready in memory
 LOCAL_INFO_SECONDS = 600  # how long what the detector can name is remembered
 # The AI said nothing is there, but the detector saw an animal at least this surely: the
 # photo waits in To review. Your answer is a real empty scene to learn from, or a missed animal.

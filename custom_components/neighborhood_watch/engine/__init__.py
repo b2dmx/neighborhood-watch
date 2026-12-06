@@ -38,6 +38,7 @@ from .. import logic
 from ..const import (
     BUILTIN_KEYS,
     CONF_ALERT_AT,
+    CONF_DATASET,
     CONF_CRITICAL_AT,
     CONF_CRITICAL_EXCEPT,
     CONF_CRITICAL_SOUND,
@@ -144,6 +145,8 @@ class WatchEngine(ChecksMixin, AiMixin, LocalMixin, ReviewMixin, AlertsMixin, Ph
         self._deterring: dict[str, Callable[[], None]] = {}
         self._unsaved: list[tuple[str, str, bytes, dict[str, Any], bool]] = []  # photos waiting for the folder
         self._pictures: OrderedDict[tuple[str, str, str, str], bytes] = OrderedDict()  # card-sized photos
+        self._making: dict[tuple[str, str, str, str], asyncio.Future[bytes | None]] = {}  # being made now
+        self._warming = False  # making the listed photos' pictures ahead
         self._flushing = False
         self._pulling = False  # fetching boxes and names from the detector's Photos tool
         # Answered photos training can't use until boxed, as the detector last listed them.
@@ -533,6 +536,8 @@ class WatchEngine(ChecksMixin, AiMixin, LocalMixin, ReviewMixin, AlertsMixin, Ph
         if self._unsaved:
             self.entry.async_create_background_task(self.hass, self._flush_unsaved(), f"{DOMAIN} unsaved photos")
         self._keep_detector_awake()
+        if not self._warming and self.options.get(CONF_DATASET, True):
+            self.entry.async_create_background_task(self.hass, self._warm_lists(), f"{DOMAIN} pictures ahead")
         if self._detector_url() and not self._pulling:
             self.entry.async_create_background_task(self.hass, self._pull_marks(), f"{DOMAIN} detector marks")
         # Absent status and "tonight" can change with the clock alone.

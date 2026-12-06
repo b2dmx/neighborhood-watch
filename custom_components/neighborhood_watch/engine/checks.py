@@ -178,7 +178,7 @@ class ChecksMixin:
         if self.options.get(CONF_DATASET, True):  # its small picture is ready before anyone looks
             self.entry.async_create_background_task(
                 self.hass,
-                self.async_picture(dt_util.as_local(now).date().isoformat(), self.camera_state(slug)["last"]["id"], "crop"),
+                self.async_warm(dt_util.as_local(now).date().isoformat(), self.camera_state(slug)["last"]["id"], ("crop", "")),
                 f"{DOMAIN} picture",
             )
         # Phones are told after the locks are released: a slow notify service must not

@@ -19,6 +19,7 @@ from ..const import (
     CONF_DATASET_FULL,
     CONF_DATASET_DIR,
     CONF_PUBLIC_URL,
+    DOMAIN,
     MEDIA_SUBDIR,
     UNSAVED_MAX,
     WWW_SUBDIR,
@@ -222,16 +223,63 @@ class PhotosMixin:
         if found := self._pictures.get(key):
             self._pictures.move_to_end(key)
             return found
+        # Asked for while it is already being made (ahead of time, or by the same card twice).
+        task = self._making.get(key)
+        if task is None:
+            task = self._making[key] = self.hass.async_create_task(self._make_picture(key), f"{DOMAIN} picture")
+            task.add_done_callback(lambda _t: self._making.pop(key, None))
+        return await asyncio.shield(task)
+
+    async def _make_picture(self, key: tuple[str, str, str, str]) -> bytes | None:
+        day, sid, variant, _version = key
         read = {
             "crop": dataset.read_small, "small": dataset.read_thumb, "full": dataset.read_frame,
         }.get(variant, dataset.read_view)
-        picture = await self.hass.async_add_executor_job(read, self.dataset_root, day, sid)
+        try:
+            picture = await self.hass.async_add_executor_job(read, self.dataset_root, day, sid)
+        except OSError:  # the photo folder is away
+            return None
         if picture is not None and variant != "full":
-            self._pictures[key] = picture
-            held = sum(len(p) for p in self._pictures.values())
-            while held > PICTURES_KEPT and len(self._pictures) > 1:
-                held -= len(self._pictures.popitem(last=False)[1])
+            self._keep_picture(key, picture)
         return picture
+
+    def _keep_picture(self, key: tuple[str, str, str, str], picture: bytes) -> None:
+        self._pictures[key] = picture
+        self._pictures.move_to_end(key)
+        held = sum(len(p) for p in self._pictures.values())
+        while held > PICTURES_KEPT and len(self._pictures) > 1:
+            held -= len(self._pictures.popitem(last=False)[1])
+
+    async def async_warm(self, day: str, sid: str, variants: tuple[str, ...], version: str = "") -> None:
+        """Sizes of a photo made ahead of being asked for, reading the photo once."""
+        missing = [v for v in variants if (day, sid, v, version) not in self._pictures and (day, sid, v, version) not in self._making]
+        if not missing:
+            return
+        try:
+            made = await self.hass.async_add_executor_job(dataset.read_variants, self.dataset_root, day, sid, missing)
+        except OSError:
+            return
+        for variant, picture in made.items():
+            self._keep_picture((day, sid, variant, version), picture)
+
+    async def _warm_lists(self) -> None:
+        """The pictures of what the card lists first (To review, Needs a box), made ahead and
+        one at a time, so opening the card or a photo doesn't wait for a small computer to
+        read and shrink them."""
+        if self._warming or not self.options.get(CONF_DATASET, True):
+            return
+        self._warming = True
+        try:
+            for n, row in enumerate(self.review_queue()[:12]):
+                if row.get("day"):
+                    version = str(self.photo_version(row) or "")
+                    await self.async_warm(row["day"], row["id"], ("crop", "") if n < 4 else ("crop",), version)
+                    await asyncio.sleep(0.05)
+            for n, item in enumerate(self.need_box[:12]):
+                await self.async_warm(item["day"], item["id"], ("small", "") if n < 3 else ("small",))
+                await asyncio.sleep(0.05)
+        finally:
+            self._warming = False
 
     def photo_sighting(self, animal: AnimalConfig) -> str | None:
         """The id of the sighting the animal's photo came from (the card shows its crop)."""

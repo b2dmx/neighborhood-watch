@@ -4,6 +4,8 @@ Authenticated; the card asks Home Assistant to sign the path so a plain <img> ca
 """
 from __future__ import annotations
 
+import time
+
 from aiohttp import web
 
 try:  # Home Assistant 2026.10 replaced voluptuous with probatio (same API).
@@ -57,11 +59,16 @@ class FrameView(HomeAssistantView):
         day = watch.photo_day(sid)
         if not day:
             return web.Response(status=404)
+        started = time.monotonic()
         frame = await watch.async_picture(day, sid, variant, request.query.get("v", ""))
         if frame is None:
             return web.Response(status=404)
         return web.Response(
             body=frame,
             content_type="image/jpeg",
-            headers={"Cache-Control": "private, max-age=86400"},
+            # How long it took to get (visible in a browser's network tools).
+            headers={
+                "Cache-Control": "private, max-age=86400",
+                "Server-Timing": f"picture;dur={(time.monotonic() - started) * 1000:.0f}",
+            },
         )

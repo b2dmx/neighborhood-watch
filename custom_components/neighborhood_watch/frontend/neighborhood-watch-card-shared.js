@@ -3,6 +3,24 @@ export const DOMAIN = "neighborhood_watch";
 // Signed photo links, shared by every card on the page: path -> {url, exp}, and the requests under way.
 export const SIGNED = new Map();
 export const SIGNING = new Map();
+// The links last a day and are kept between visits: the address then stays the same, so the
+// browser shows the pictures it already has instead of asking for them again.
+const SIGN_KEY = "neighborhood-watch-card-signed";
+try {
+  const kept = JSON.parse(localStorage.getItem(SIGN_KEY) || "{}") || {};
+  for (const [path, link] of Object.entries(kept)) if (link?.exp - Date.now() > 3600e3) SIGNED.set(path, link);
+} catch (e) {}
+let saving = null;
+export function keepSigned() {
+  clearTimeout(saving);
+  saving = setTimeout(() => {
+    try {
+      const now = Date.now();
+      const live = [...SIGNED].filter(([, link]) => link.exp - now > 3600e3).slice(-400);
+      localStorage.setItem(SIGN_KEY, JSON.stringify(Object.fromEntries(live)));
+    } catch (e) {}
+  }, 800);
+}
 export const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 

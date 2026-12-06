@@ -38,11 +38,11 @@ Manual: copy `custom_components/neighborhood_watch` into `config/custom_componen
 Setup walks you through it, all in the UI:
 
 1. **AI models:** a first look, and a second opinion (needed for priority and strict animals).
-2. **When to watch:** set hours, darkness, or both.
-3. **Pests:** e.g. raccoon, opossum, skunk.
-4. **Cameras:** sensors are filled in from each camera's device.
-5. **Who gets alerts:** phones with the Home Assistant app.
-6. **Your animals:** name, looks, and an optional reference photo. Leave the name empty and submit when you're done, or straight away if you only care about pests.
+2. **Cameras:** sensors are filled in from each camera's device.
+3. **Who gets alerts:** phones with the Home Assistant app.
+4. **Your animals:** name, looks, and an optional reference photo. Leave the name empty and submit when you're done, or straight away if you only care about pests.
+
+Watch hours and pests start with sensible defaults. Change them any time under **Configure**.
 
 Add the **Neighborhood Watch** card to a dashboard. It installs itself.
 
@@ -72,6 +72,6 @@ The code is [MIT](LICENSE). The Neighborhood Watch logo and icons (`brand-source
 
 <p align="center">
   <a href="LICENSE">MIT</a> · <a href="https://ko-fi.com/goobis2dmx">Support on Ko-fi</a><br><br>
-  Neighborhood Watch v0.40.0 by Goobis<br>
+  Neighborhood Watch v0.41.0 by Goobis<br>
   AI was used to help develop this application
 </p>
