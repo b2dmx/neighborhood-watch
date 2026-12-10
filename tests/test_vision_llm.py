@@ -42,7 +42,7 @@ async def _server(replies, seen):
     return server
 
 
-async def test_a_photo_is_shrunk_and_sent_with_the_prompt(monkeypatch):
+async def test_a_photo_is_shrunk_and_sent_with_the_prompt(monkeypatch, socket_enabled):
     seen: list = []
     server = await _server(["  Milo \n"], seen)
     monkeypatch.setattr(llm, "URL", str(server.make_url("/v1")))
@@ -57,7 +57,7 @@ async def test_a_photo_is_shrunk_and_sent_with_the_prompt(monkeypatch):
     assert seen[0]["model"] == "nas" and seen[0]["temperature"] == 0
 
 
-async def test_a_model_that_errors_or_is_down_raises_one_plain_error(monkeypatch):
+async def test_a_model_that_errors_or_is_down_raises_one_plain_error(monkeypatch, socket_enabled):
     seen: list = []
     server = await _server([500], seen)
     monkeypatch.setattr(llm, "URL", str(server.make_url("/v1")))
@@ -87,7 +87,7 @@ def test_what_counts_as_agreeing():
     assert llm.agrees("Other animal", "Raccoon", names) and not llm.agrees("Milo", "Raccoon", names)
 
 
-async def test_the_trial_scores_the_model_on_answered_photos(monkeypatch, tmp_path):
+async def test_the_trial_scores_the_model_on_answered_photos(monkeypatch, tmp_path, socket_enabled):
     seen: list = []
     jpg = tmp_path / "a.jpg"
     jpg.write_bytes(_jpeg((200, 100)))
