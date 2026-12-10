@@ -5,19 +5,33 @@ export const SIGNED = new Map();
 export const SIGNING = new Map();
 // The links last a day and are kept between visits: the address then stays the same, so the
 // browser shows the pictures it already has instead of asking for them again.
-const SIGN_KEY = "neighborhood-watch-card-signed";
+// Home Assistant signs with a secret it makes anew each time it starts, so kept links only work
+// until it restarts (and a dead one is logged there as a failed login). The integration gives
+// each start a mark ("boot"); kept links are used only while that mark is the same.
+const SIGN_KEY = "neighborhood-watch-card-signed-2";
 try {
-  const kept = JSON.parse(localStorage.getItem(SIGN_KEY) || "{}") || {};
-  for (const [path, link] of Object.entries(kept)) if (link?.exp - Date.now() > 3600e3) SIGNED.set(path, link);
+  localStorage.removeItem("neighborhood-watch-card-signed"); // kept without a mark (0.41)
 } catch (e) {}
+let boot = null;
+export function useBoot(mark) {
+  if (!mark || mark === boot) return;
+  boot = mark;
+  try {
+    const kept = JSON.parse(localStorage.getItem(SIGN_KEY) || "{}") || {};
+    if (kept.boot !== mark) return;
+    for (const [path, link] of Object.entries(kept.links || {}))
+      if (link?.exp - Date.now() > 3600e3 && !SIGNED.has(path)) SIGNED.set(path, link);
+  } catch (e) {}
+}
 let saving = null;
 export function keepSigned() {
   clearTimeout(saving);
   saving = setTimeout(() => {
+    if (!boot) return;
     try {
       const now = Date.now();
       const live = [...SIGNED].filter(([, link]) => link.exp - now > 3600e3).slice(-400);
-      localStorage.setItem(SIGN_KEY, JSON.stringify(Object.fromEntries(live)));
+      localStorage.setItem(SIGN_KEY, JSON.stringify({ boot, links: Object.fromEntries(live) }));
     } catch (e) {}
   }, 800);
 }

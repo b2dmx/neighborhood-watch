@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+import secrets
 from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
@@ -11,7 +12,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from . import WatchConfigEntry
-from .const import EMPTY_REASONS, UNKNOWN_CHOICES
+from .const import DOMAIN, EMPTY_REASONS, UNKNOWN_CHOICES
 from .engine import WatchEngine, _dt
 from .entity import WatchEntity
 
@@ -255,7 +256,7 @@ class ToReview(WatchEntity, SensorEntity):
     """Sightings waiting for a person's answer (the card lists them with their photos)."""
 
     _attr_icon = "mdi:clipboard-check-outline"
-    _unrecorded_attributes = frozenset({"items", "choices", "last_answer", "need_box"})
+    _unrecorded_attributes = frozenset({"items", "choices", "last_answer", "need_box", "boot"})
     _attr_native_unit_of_measurement = "sightings"
 
     def __init__(self, watch: WatchEngine) -> None:
@@ -288,6 +289,8 @@ class ToReview(WatchEntity, SensorEntity):
             "reasons": list(EMPTY_REASONS),
             # Answered photos the detector's training can't use until they are boxed.
             "need_box": self.watch.need_box_view(),
+            # Changes each time Home Assistant starts: signed photo links kept by the card die then.
+            "boot": self.hass.data.setdefault(f"{DOMAIN}_boot", secrets.token_hex(4)),
             "choices": list(
                 dict.fromkeys(
                     [*(a.name for a in self.watch.animals.values()), *self.watch.wildlife, *UNKNOWN_CHOICES]

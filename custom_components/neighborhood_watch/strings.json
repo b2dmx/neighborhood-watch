@@ -900,6 +900,11 @@
         "name": "Pests critical alerts"
       }
     },
+    "ai_task": {
+      "nas_ai": {
+        "name": "NAS AI"
+      }
+    },
     "image": {
       "last_frame": {
         "name": "Last frame"

@@ -14,7 +14,7 @@
   }
   :root {
     --bg: #f6f7f9; --surface: #eceff3; --text: #1b1d21; --muted: #5e646e; --line: #e2e5ea;
-    --accent: #2f6fdf; --accent-text: #ffffff; --good: #1f8a4c; --warn: #b86e00; --bad: #c62f2f;
+    --accent: #2a66d4; --accent-text: #ffffff; --good: #197a42; --warn: #9a5c00; --bad: #c62f2f;
     --chip: #eef1f5;
     color-scheme: light;
   }
@@ -31,7 +31,30 @@
     margin: 0; background: var(--bg); color: var(--text);
     font: 15px/1.45 "Google Sans", sans-serif;
   }
-  main { max-width: 880px; margin: 0 auto; padding: 24px 16px 48px; }
+  main {
+    max-width: 880px; margin: 0 auto;
+    padding: calc(24px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(48px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
+  }
+  /* Section links, pinned: the page is long (the photos), and everything stays one tap away. */
+  .jump {
+    position: sticky; top: 0; z-index: 5; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none;
+    margin: 0 -16px 16px; padding: calc(8px + env(safe-area-inset-top)) 16px 8px; background: var(--bg);
+  }
+  .jump::-webkit-scrollbar { display: none; }
+  .jump a {
+    flex: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: 99px;
+    background: var(--chip); color: var(--text); font-size: 14px; font-weight: 500; text-decoration: none; white-space: nowrap;
+  }
+  .jump a[aria-current="true"] { background: var(--accent); color: var(--accent-text); }
+  .jump a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  section.card { scroll-margin-top: calc(72px + env(safe-area-inset-top)); }
+  /* With a mouse a hidden sideways scroll is hard to use: on wide screens the links wrap instead. */
+  @media (min-width: 700px) {
+    .jump { flex-wrap: wrap; overflow: visible; }
+    section.card { scroll-margin-top: 124px; }
+  }
+  footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 24px; }
+  body.modal-open { overflow: hidden; }
   header { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
   h1 { font-size: 32px; font-weight: 500; margin: 0; flex: 1; line-height: 1.2; }
   h2 { font-size: 16px; font-weight: 500; margin: 0 0 12px; }
@@ -58,7 +81,7 @@
   }
   .hint { color: var(--muted); font-size: 13px; margin-top: 6px; }
   button {
-    font: inherit; font-weight: 500; border: 0; border-radius: 99px; padding: 0 20px; min-height: 40px;
+    font: inherit; font-weight: 500; border: 0; border-radius: 99px; padding: 0 20px; min-height: 44px;
     background: var(--accent); color: var(--accent-text); cursor: pointer;
   }
   button.quiet { background: var(--chip); color: var(--accent); }
@@ -75,7 +98,7 @@
   }
   input[type=number] { width: 90px; }
   .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 99px; overflow: hidden; }
-  .seg label { padding: 0 16px; min-height: 40px; display: inline-flex; align-items: center; cursor: pointer; font-size: 14px; font-weight: 500; }
+  .seg label { padding: 0 16px; min-height: 44px; display: inline-flex; align-items: center; cursor: pointer; font-size: 14px; font-weight: 500; }
   .seg label + label { border-left: 1px solid var(--line); }
   .seg input { position: absolute; opacity: 0; pointer-events: none; }
   .seg label:has(input:checked) { background: var(--accent); color: var(--accent-text); }
@@ -124,12 +147,12 @@
   #home .field > input:not([type=checkbox]), #home .field > textarea, #home .field > select { width: 100%; box-sizing: border-box; }
   #home input:not([type=checkbox]), #home textarea, #home select { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 4px; padding: 8px 12px; min-height: 48px; }
   #home .picks { display: flex; flex-direction: column; gap: 2px; width: 100%; }
-  #home .chk { min-height: 40px; overflow-wrap: anywhere; }
+  #home .chk { overflow-wrap: anywhere; }
   #home .choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   #home .line { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
   #home .line > span { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   #home .fold { margin-top: 16px; width: 100%; }
-  #home .fold summary { cursor: pointer; min-height: 40px; display: list-item; align-content: center; }
+  #home .fold summary { cursor: pointer; min-height: 44px; display: list-item; align-content: center; }
   #home .row.end { justify-content: flex-end; margin-top: 16px; }
   .group-of { margin-top: 18px; }
   .group-of .photo-grid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
@@ -137,16 +160,32 @@
   .group-of .row { margin-top: 8px; justify-content: flex-end; }
   .group-of input[type=text] { flex: 1; min-width: 0; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 4px; padding: 0 12px; min-height: 48px; }
   .ph .cap .ok { color: var(--good); } .ph .cap .need { color: var(--warn); }
-  .modal { position: fixed; inset: 0; z-index: 10; background: var(--bg); display: flex; flex-direction: column; gap: 10px; padding: 12px 16px; overflow-y: auto; }
+  .modal { position: fixed; inset: 0; z-index: 10; background: var(--bg); display: flex; flex-direction: column; gap: 10px; padding: calc(12px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left)); overflow-y: auto; overscroll-behavior: contain; }
   .mhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .mhead span { font-weight: 500; }
-  .stage { position: relative; display: inline-block; line-height: 0; align-self: center; max-width: 100%; touch-action: none; }
-  .stage img { max-width: 100%; max-height: 68vh; border-radius: 8px; cursor: crosshair; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-user-drag: none; }
+  .stage { position: relative; display: inline-block; line-height: 0; align-self: center; max-width: 100%; touch-action: none; overflow: hidden; border-radius: 8px; }
+  .zoom { position: relative; display: inline-block; transform-origin: 0 0; }
+  .stage img { max-width: 100%; max-height: 68vh; max-height: 68dvh; cursor: crosshair; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-user-drag: none; }
   .mbox { position: absolute; border: 2px solid var(--accent); border-radius: 4px; pointer-events: none; box-shadow: 0 0 0 1px var(--bg); }
   .mbox.ai { border-style: dashed; border-color: var(--warn); }
   .mbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; }
+  @media (max-width: 600px) {
+    .mbar { justify-content: flex-end; }
+    .mbar select, .mbar input[type=text] { flex: 1 1 100%; }
+  }
   .mbar input[type=text] { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 4px; padding: 0 12px; min-height: 48px; }
-  .chk { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
+  .chk { display: inline-flex; align-items: center; gap: 10px; font-size: 14px; min-height: 44px; cursor: pointer; }
+  input[type=checkbox]:not(.switch input):not(.seg input) {
+    appearance: none; -webkit-appearance: none; flex: none; width: 20px; height: 20px; margin: 0; cursor: pointer;
+    border: 2px solid var(--muted); border-radius: 4px; background: transparent; display: inline-grid; place-content: center;
+  }
+  input[type=checkbox]:not(.switch input):not(.seg input)::after {
+    content: ""; width: 10px; height: 5px; border: solid var(--accent-text); border-width: 0 0 2px 2px;
+    transform: translateY(-1px) rotate(-45deg); opacity: 0;
+  }
+  input[type=checkbox]:not(.switch input):not(.seg input):checked { background: var(--accent); border-color: var(--accent); }
+  input[type=checkbox]:not(.switch input):not(.seg input):checked::after { opacity: 1; }
+  #home .line { min-height: 44px; cursor: pointer; }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
@@ -156,6 +195,8 @@
     <h1>Neighborhood Watch <span class="word">vision</span></h1>
     <span class="chip" id="state"><span class="dot"></span><span>Connecting…</span></span>
   </header>
+
+  <nav class="jump" id="jump" aria-label="Sections"></nav>
 
   <section class="card">
     <h2>Detector</h2>
@@ -301,11 +342,13 @@
       <tbody id="history"><tr><td colspan="8" class="empty">—</td></tr></tbody>
     </table></div>
   </section>
+
+  <footer><span id="credit">Neighborhood Watch by Goobis</span><br>AI was used to help develop this application</footer>
 </main>
 
 <div class="modal" id="m" hidden role="dialog" aria-modal="true" aria-label="Photo">
   <div class="mhead"><span id="m-title"></span><button class="quiet" id="m-close">Close</button></div>
-  <div class="stage"><img id="m-img" alt="" draggable="false"><div class="mbox" id="m-box" hidden></div><div class="mbox ai" id="m-ai" hidden></div></div>
+  <div class="stage" id="m-stage"><div class="zoom" id="m-zoom"><img id="m-img" alt="" draggable="false"><div class="mbox" id="m-box" hidden></div><div class="mbox ai" id="m-ai" hidden></div></div></div>
   <div class="mbar">
     <select id="m-name" aria-label="It was"></select>
     <input type="text" id="m-type" placeholder="Name" aria-label="Name" hidden>
@@ -373,6 +416,7 @@ async function refresh() {
   let running = false;
   try {
     const [h, t, rounds] = await Promise.all([api("health"), api("train"), api("train/history")]);
+    if (h.version) $("credit").textContent = `Neighborhood Watch v${h.version} by Goobis`;
     running = t.running;
     $("model").textContent = h.trained
       ? `Trained on your photos (${h.model}), ${(h.names || []).length ? "finds and names" : "finds only"}`
@@ -527,10 +571,9 @@ function nameOptions(current) {
 
 function placeBox(el, box) {
   if (!box) { el.hidden = true; return; }
-  const img = $("m-img"), r = img.getBoundingClientRect(), s = img.parentElement.getBoundingClientRect();
   Object.assign(el.style, {
-    left: `${r.left - s.left + box[0] * r.width}px`, top: `${r.top - s.top + box[1] * r.height}px`,
-    width: `${(box[2] - box[0]) * r.width}px`, height: `${(box[3] - box[1]) * r.height}px`,
+    left: `${box[0] * 100}%`, top: `${box[1] * 100}%`,
+    width: `${(box[2] - box[0]) * 100}%`, height: `${(box[3] - box[1]) * 100}%`,
   });
   el.hidden = false;
 }
@@ -552,9 +595,12 @@ function updateSave() {
 function openPhoto(i) {
   const it = ph.items[i];
   if (!it) return;
+  if ($("m").hidden) ph.opened = i;
   ph.i = i;
   ph.drawn = null;
+  setZoom(1, 0, 0);
   $("m").hidden = false;
+  document.body.classList.add("modal-open");
   $("m-title").textContent = `${it.name || "No answer"} · ${it.camera || ""} · ${it.time ? new Date(it.time).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : ""}`;
   $("m-img").alt = it.name || "Photo";
   $("m-img").onload = showBoxes;
@@ -566,16 +612,20 @@ function openPhoto(i) {
   $("m-skip").hidden = !(it.need && !it.box && !it.waiting?.box && !it.waiting?.skip_box);
   $("m-prev").disabled = i <= 0;
   $("m-next").disabled = i >= ph.items.length - 1 && ph.items.length >= ph.total;
-  $("m-hint").textContent = it.waiting ? "Sent to Home Assistant; it applies it on its next check. Drawing again replaces it." : "Drag on the photo to draw a box around it.";
+  $("m-hint").textContent = it.waiting ? "Sent to Home Assistant; it applies it on its next check. Drawing again replaces it." : "Drag on the photo to draw a box around it. Two fingers or the mouse wheel zoom in.";
   updateSave();
   showBoxes();
-  $("m-close").focus();
+  if (!$("m").contains(document.activeElement)) $("m-close").focus();
 }
 
 function closePhoto() {
+  const back = ph.i >= 0 ? ph.i : ph.opened;
   $("m").hidden = true;
+  document.body.classList.remove("modal-open");
   ph.i = -1;
   $("ph-grid").innerHTML = ph.items.map(tile).join("");
+  // Back to the photo that was open, so the place in the list isn't lost.
+  $("ph-grid").querySelector(`.ph[data-i="${back}"]`)?.focus();
 }
 
 async function step(d) {
@@ -603,11 +653,44 @@ addEventListener("keydown", (e) => {
 });
 
 // Drawing a box: kept as fractions of the photo as it is shown.
+// One finger (or the mouse) draws. A second finger zooms and moves the photo instead, and
+// drops the box being drawn; the mouse wheel zooms where the pointer is.
 const mimg = $("m-img");
+const zoom = { s: 1, x: 0, y: 0 };
+const down = new Map();
+let pinch = null;
+function setZoom(s, x, y) {
+  const st = $("m-stage"), w = st.clientWidth, h = st.clientHeight;
+  zoom.s = Math.max(1, Math.min(6, s));
+  zoom.x = Math.min(0, Math.max(w * (1 - zoom.s), x));
+  zoom.y = Math.min(0, Math.max(h * (1 - zoom.s), y));
+  $("m-zoom").style.transform = zoom.s === 1 ? "" : `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.s})`;
+}
+// Zoom to s keeping the point (px, py) of the stage under the fingers, which moved by (dx, dy).
+function zoomAt(s, px, py, dx = 0, dy = 0) {
+  const to = Math.max(1, Math.min(6, s)), k = to / zoom.s;
+  setZoom(to, px - (px - zoom.x) * k + dx, py - (py - zoom.y) * k + dy);
+}
+const pair = () => {
+  const [a, b] = [...down.values()], r = $("m-stage").getBoundingClientRect();
+  return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2 - r.left, y: (a.y + b.y) / 2 - r.top };
+};
 mimg.addEventListener("pointerdown", (e) => {
   try { mimg.setPointerCapture(e.pointerId); } catch { /* a very quick tap */ }
-  ph.from = { x: e.clientX, y: e.clientY, id: e.pointerId };
+  down.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (down.size === 2) {
+    ph.from = null;
+    showBoxes();
+    pinch = pair();
+    return;
+  }
+  if (down.size === 1) ph.from = { x: e.clientX, y: e.clientY, id: e.pointerId };
 });
+$("m-stage").addEventListener("wheel", (e) => {
+  e.preventDefault();
+  const r = $("m-stage").getBoundingClientRect();
+  zoomAt(zoom.s * (e.deltaY < 0 ? 1.25 : 0.8), e.clientX - r.left, e.clientY - r.top);
+}, { passive: false });
 const frac = (e) => {
   const r = mimg.getBoundingClientRect();
   const f = (v, start, size) => Math.max(0, Math.min(1, (v - start) / size));
@@ -616,9 +699,18 @@ const frac = (e) => {
   return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
 };
 mimg.addEventListener("pointermove", (e) => {
+  if (down.has(e.pointerId)) down.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinch && down.size === 2) {
+    const now = pair();
+    zoomAt(zoom.s * (now.d / pinch.d), pinch.x, pinch.y, now.x - pinch.x, now.y - pinch.y);
+    pinch = now;
+    return;
+  }
   if (ph.from && e.pointerId === ph.from.id) { placeBox($("m-box"), frac(e)); $("m-ai").hidden = true; }
 });
 const endDraw = (e) => {
+  down.delete(e.pointerId);
+  if (down.size < 2) pinch = null;
   if (!ph.from || e.pointerId !== ph.from.id) return;
   const b = frac(e);
   ph.from = null;
@@ -630,7 +722,7 @@ const endDraw = (e) => {
 };
 mimg.addEventListener("pointerup", endDraw);
 mimg.addEventListener("pointercancel", endDraw);
-addEventListener("resize", () => { if (!$("m").hidden) showBoxes(); });
+addEventListener("resize", () => { if (!$("m").hidden) setZoom(zoom.s, zoom.x, zoom.y); });
 
 async function send(body) {
   const it = ph.items[ph.i];
@@ -874,6 +966,32 @@ loadGroups();
 
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 refresh();
+
+// The pinned section links: one per card that is showing, the one in view marked.
+const cards = [...document.querySelectorAll("main > section.card")];
+cards.forEach((c, n) => { c.id = c.id || `s${n}`; });
+function showJump() {
+  $("jump").innerHTML = cards.filter((c) => !c.hidden)
+    .map((c) => `<a href="#${c.id}">${esc(c.querySelector("h2").textContent)}</a>`).join("");
+  markJump();
+}
+function markJump() {
+  const line = $("jump").getBoundingClientRect().bottom + 24;
+  const shown = cards.filter((c) => !c.hidden);
+  const end = Math.ceil(innerHeight + scrollY) >= document.documentElement.scrollHeight - 2;  // the last card can't reach the top
+  const here = end ? shown.at(-1) : shown.findLast((c) => c.getBoundingClientRect().top <= line) || shown[0];
+  for (const a of $("jump").children) {
+    const on = a.hash === `#${here?.id}`;
+    if (on !== (a.getAttribute("aria-current") === "true")) {
+      if (on) a.setAttribute("aria-current", "true");
+      else a.removeAttribute("aria-current");
+      if (on) $("jump").scrollTo({ left: a.offsetLeft - 16, behavior: "smooth" });
+    }
+  }
+}
+for (const c of cards) new MutationObserver(showJump).observe(c, { attributes: true, attributeFilter: ["hidden"] });
+addEventListener("scroll", markJump, { passive: true });
+showJump();
 </script>
 <script type="module" src="home-ui.js"></script>
 </body>

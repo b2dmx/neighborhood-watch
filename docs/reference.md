@@ -299,7 +299,7 @@ Pick an animal and **Show its best photos**: its answered photos where it is lar
 
 ### Photos tool (the vision page)
 
-The vision service's own page has a **Photos** card: every saved photo as a thumbnail, filtered by name (with how many answered photos of each still need a box) or to the photos that need a box. Open one, drag a box around what is there and say what it was (an animal, **Nothing**, or a reason such as **Person**, **Car**, **Leaves or wind**), then **Save**: it moves on to the next photo. A box you draw is what training uses before any other. **Can't box it** (on a photo that needs a box) leaves it out of training and stops asking.
+The vision service's own page has a **Photos** card: every saved photo as a thumbnail, filtered by name (with how many answered photos of each still need a box) or to the photos that need a box. Open one, drag a box around what is there (two fingers or the mouse wheel zoom in; a second finger drops the box in progress) and say what it was (an animal, **Nothing**, or a reason such as **Person**, **Car**, **Leaves or wind**), then **Save**: it moves on to the next photo. A box you draw is what training uses before any other. **Can't box it** (on a photo that needs a box) leaves it out of training and stops asking.
 
 The saved photos are mounted read-only in the vision container, on purpose, so nothing is written to them from there. What you box or name goes into the service's inbox, and Home Assistant fetches it on its next check (about a minute), applies it exactly like an answer given in its own card (the sighting, the animal's last seen and the photo's record all follow; a photo no sighting remembers any more only has its record changed) and then acknowledges it, which takes it out of the inbox. If Home Assistant or the photo folder is away, the inbox keeps everything and it is applied later. A photo shows **Sent** until then. `GET /inbox` shows what is waiting.
 
@@ -320,6 +320,16 @@ It needs the saved-photos folder mounted at `/dataset` (read-only is enough), an
 - **Schedule:** Sundays from 13:00 by default. Training runs in a separate low-priority process, so detection stays responsive, and falls back to the CPU if the GPU fails. A round takes from tens of minutes to a few hours. The first round downloads the YOLO11 weights (about 60 MB) into `work/train/weights`.
 - **Now:** **Train now** (`POST /train`) starts a round (409 if one is running); **Stop training** (`POST /train/stop`) ends it without changing the model; **Undo the last round** (`POST /train/undo`) goes back to the model from before it (the last 3 trained models are kept). `GET /train` shows progress and the last round's results: misses, false alarms and agreement before and after, and whether it was promoted. `GET /train/history` lists every round, `GET`/`POST /settings` read and change the settings. Every round is kept in `work/train/history.json`, the log in `work/train/train.log`.
 - **Which model is in use:** `GET /health` shows `model`, `trained`, the `names` it can give and the line each is `sure` from. `work/models/current.txt` names the trained model being served (the last 3 are kept). Delete that file to go back to MegaDetector.
+
+### NAS AI (a local model that can see)
+
+If you run an OpenAI-style model that accepts images next to the vision service, it can be one of the AI models, with no key and no extra Home Assistant integration. Home Assistant sends the prompt and photos to the vision service, which asks the model.
+
+1. Give the vision container `extra_hosts: ["host.docker.internal:host-gateway"]`, and set `NW_LLM_URL` in its environment (e.g. `http://host.docker.internal:11500/v1`); `NW_LLM_MODEL` defaults to `nas`. It is off until the address is set: anyone who can reach the vision service can then ask the model through it.
+2. Reload the integration (or restart Home Assistant): a **NAS AI** model appears in the First look and Second opinion lists.
+3. Before relying on it, score it: on the vision page, `POST /llm/trial {"n": 30}` asks the model about answered photos (half animals, half empty), and `GET /llm/trial` shows how often it agreed with you, per name, with the misses and the typical seconds per photo. `GET /llm` says whether it can be reached.
+
+A model call is cut off after 30 seconds, so a model that is slower than that is put to rest like any other slow one.
 
 ## Bulk scanning (photos and videos)
 

@@ -314,3 +314,41 @@ async def test_photos_waiting_for_a_box_are_listed_drawn_and_skipped(hass, watch
     await w._pull_marks()
     assert json.loads((day / "ccc.json").read_text())["box_skip"] is True
     assert w.need_box_view() == {"total": 0, "items": []}
+
+
+async def test_the_nas_ai_is_a_model_that_asks_the_vision_service(hass, watch, aioclient_mock, tmp_path):
+    from homeassistant.components import ai_task
+    from homeassistant.components.conversation import Attachment
+    from homeassistant.exceptions import HomeAssistantError
+
+    assert hass.states.get("ai_task.neighborhood_watch_nas_ai") is None  # no vision service set yet
+    aioclient_mock.get("http://vision:8765/llm", json={"ok": True, "configured": True})
+    await _with_detector(hass, watch, "shadow", aioclient_mock)
+    entity = hass.data[ai_task.DATA_COMPONENT].get_entity("ai_task.neighborhood_watch_nas_ai")
+    assert entity is not None
+    photo = tmp_path / "frame.jpg"
+    photo.write_bytes(b"jpegbytes")
+    task = ai_task.GenDataTask(
+        name="check", instructions="Who is it?", attachments=[Attachment("media-source://x", "image/jpeg", photo)]
+    )
+    chat = type("Chat", (), {"conversation_id": "c1"})()
+
+    aioclient_mock.post("http://vision:8765/ask", json={"text": " Milo \n", "ms": 900})
+    result = await entity._async_generate_data(task, chat)
+    assert result.data == "Milo"
+    sent = [c for c in aioclient_mock.mock_calls if str(c[1]).endswith("/ask")][-1][2]
+    assert sent["prompt"] == "Who is it?"
+    import base64
+
+    assert base64.b64decode(sent["images"][0]) == b"jpegbytes"
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.post("http://vision:8765/ask", status=502, json={"error": "could not reach the model"})
+    with pytest.raises(HomeAssistantError, match="could not reach the model"):
+        await entity._async_generate_data(task, chat)
+
+
+async def test_no_nas_ai_without_a_local_model(hass, watch, aioclient_mock):
+    aioclient_mock.get("http://vision:8765/llm", json={"ok": False, "configured": False})
+    await _with_detector(hass, watch, "shadow", aioclient_mock)
+    assert hass.states.get("ai_task.neighborhood_watch_nas_ai") is None

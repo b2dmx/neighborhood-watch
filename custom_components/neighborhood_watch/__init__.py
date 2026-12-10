@@ -17,7 +17,7 @@ from .const import CONF_CAMERA, CONF_CAMERAS, CONF_INSTRUCTIONS, CONF_SECOND_OPI
 from .engine import WatchEngine
 from .services import async_register_services
 
-PLATFORMS = [Platform.BINARY_SENSOR, Platform.IMAGE, Platform.SENSOR, Platform.SWITCH]
+PLATFORMS = [Platform.AI_TASK, Platform.BINARY_SENSOR, Platform.IMAGE, Platform.SENSOR, Platform.SWITCH]
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 

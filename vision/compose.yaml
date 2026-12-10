@@ -23,11 +23,15 @@ services:
       - /path/to/neighborhood_watch/dataset:/dataset:ro
       # This machine's clock and time zone, so the training hour is local time.
       - /etc/localtime:/etc/localtime:ro
+    # Only for a local model that can see (see "NAS AI" in the docs): lets the container reach the machine it runs on.
+    # extra_hosts: ["host.docker.internal:host-gateway"]
     shm_size: 1gb           # training's data loaders share memory here (Docker's default is 64 MB)
     devices:
       - /dev/dri:/dev/dri   # Intel GPU; remove this line on machines without one (it then runs on the CPU)
     environment:
       NW_DEVICE: AUTO
+      # NW_LLM_URL: http://host.docker.internal:11500/v1   # a local OpenAI-style model that can see (off until set)
+      # NW_LLM_MODEL: nas
       NW_TRAIN: "1"         # 0 = never train automatically (POST /train still works)
       NW_TRAIN_DAY: sunday
       NW_TRAIN_HOUR: "13"

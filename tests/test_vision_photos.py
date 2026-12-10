@@ -97,3 +97,12 @@ def test_the_inbox_takes_cant_box_it_and_a_later_box_wins(tmp_path):
     assert inbox.add("d1", "a", skip_box=True)["skip_box"] is True
     drawn = inbox.add("d1", "a", box=[0.1, 0.1, 0.4, 0.4])
     assert drawn["box"] == [0.1, 0.1, 0.4, 0.4] and "skip_box" not in drawn
+
+
+def test_the_vision_pages_version_is_the_integrations():
+    import re
+
+    root = Path(__file__).parent.parent
+    manifest = json.loads((root / "custom_components" / "neighborhood_watch" / "manifest.json").read_text())
+    app = (root / "vision" / "app.py").read_text(encoding="utf-8")
+    assert re.search(r'^VERSION = "([^"]+)"', app, re.M).group(1) == manifest["version"]

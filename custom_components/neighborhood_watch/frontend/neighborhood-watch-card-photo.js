@@ -2,7 +2,7 @@
 // Methods of the card (added to it in neighborhood-watch-card.js).
 // Fetched with this file's version, so an update always brings all of the card's files.
 const VERSION = new URL(import.meta.url).search;
-const { DOMAIN, SIGNED, SIGNING, esc, TYPE_IT, keepSigned } = await import(new URL("./neighborhood-watch-card-shared.js" + VERSION, import.meta.url).href);
+const { DOMAIN, SIGNED, SIGNING, esc, TYPE_IT, keepSigned, useBoot } = await import(new URL("./neighborhood-watch-card-shared.js" + VERSION, import.meta.url).href);
 
 export const photoMethods = {
   _loadFrames(images) {
@@ -75,6 +75,7 @@ export const photoMethods = {
     // Signed links last a day; sign again in the last hour so a thumbnail never goes stale.
     // Shared by every card on the page (SIGNED), and one request per photo however many
     // redraws ask for it meanwhile.
+    useBoot(this._state(this._devices().hub?.keys.to_review)?.attributes?.boot);
     const cached = this._signed[path] || SIGNED.get(path);
     if (cached && cached.exp - Date.now() > 3600e3) {
       this._signed[path] = cached;

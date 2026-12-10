@@ -12,6 +12,8 @@ POST /train   ->  starts a training round now (409 if one is running)
 GET  /train   ->  training status and the last round's results
 POST /train/stop     ->  stops the round that is running (it is recorded as stopped, never promoted)
 GET  /boxes           ->  answered animal photos that need a box before training can use them
+POST /ask  {"prompt", "images": [base64]}  ->  {"text", "ms"}  (a local model that can see; llm.py)
+GET  /llm             ->  is that model reachable;  POST /llm/trial {"n"} scores it on answered photos, GET /llm/trial shows the score
 POST /train/undo     ->  serves the model from before the last promoted round again
 GET  /train/history  ->  every round's results (without the photo id lists)
 POST /groups  ->  looks for repeat visitors among unknown animals (groups.py); GET /groups -> the result
@@ -42,6 +44,7 @@ from aiohttp import web
 from PIL import Image, UnidentifiedImageError
 
 
+VERSION = "0.42.0"  # shown in the page's credits; a test keeps it the same as the integration's
 MODEL_DIR = Path(os.environ.get("NW_MODEL", "/models/megadetector"))
 DECODE_PIXELS = 3_100_000  # decode no bigger than about this: enough detail for the tiles
 SCAN_ROOT = Path(os.environ.get("NW_SCAN_ROOT", "/scan"))
@@ -701,6 +704,7 @@ async def health(_request: web.Request) -> web.Response:
     return web.json_response(
         {
             "ok": True,
+            "version": VERSION,
             "device": info.get("device"),  # what the detector really runs on (Detects with)
             "model": info.get("name"),
             "trained": info.get("dir") != str(MODEL_DIR),
@@ -812,6 +816,65 @@ async def photos_names(_request: web.Request) -> web.Response:
     choices = [n["name"] for n in names] + [m for m in _det.info.get("names", []) if m.lower() not in known and m != "animal"]
     choices += [u for u in photos.UNKNOWN_CHOICES if u.lower() not in {c.lower() for c in choices}]
     return web.json_response({"names": names, "choices": choices, "reasons": list(photos.EMPTY_REASONS)})
+
+
+_TRIAL: dict = {"state": "idle"}
+
+
+async def ask_endpoint(request: web.Request) -> web.Response:
+    """Home Assistant's AI model "Local AI": the prompt and photos go to the local model."""
+    import base64  # noqa: PLC0415
+    import binascii  # noqa: PLC0415
+
+    import llm  # noqa: PLC0415
+
+    try:
+        body = await request.json()
+        prompt = str(body["prompt"])
+        images = [base64.b64decode(i) for i in body.get("images") or []]
+    except (ValueError, KeyError, TypeError, binascii.Error):
+        return web.json_response({"error": "send {prompt, images: [base64]}"}, status=400)
+    started = time.monotonic()
+    try:
+        text = await llm.ask(prompt, images)
+    except (llm.LLMError, UnidentifiedImageError, OSError) as err:
+        return web.json_response({"error": str(err)}, status=502)
+    return web.json_response({"text": text, "ms": round((time.monotonic() - started) * 1000)})
+
+
+async def llm_get(_request: web.Request) -> web.Response:
+    import llm  # noqa: PLC0415
+
+    return web.json_response(await llm.ping())
+
+
+async def llm_trial_get(_request: web.Request) -> web.Response:
+    return web.json_response({k: v for k, v in _TRIAL.items() if k != "stop"})
+
+
+async def llm_trial_start(request: web.Request) -> web.Response:
+    """Ask the local model about photos you already answered and count how often it agrees."""
+    import llm  # noqa: PLC0415
+    from train import load_samples  # noqa: PLC0415 - light: no training libraries
+
+    if _TRIAL.get("state") == "running":
+        return web.json_response({"error": "a trial is already running"}, status=409)
+    try:
+        count = max(2, min(200, int((await request.json()).get("n", 30))))
+    except (ValueError, TypeError, AttributeError):
+        count = 30
+    loop = asyncio.get_running_loop()
+    samples = await loop.run_in_executor(None, load_samples, DATASET)
+    counts: dict[str, int] = {}
+    for s in samples:
+        if s.animal and s.trust == "confirmed" and s.name.lower() not in ("animal", "") and not s.unknown:
+            counts[s.name] = counts.get(s.name, 0) + 1
+    names = [n for n, c in sorted(counts.items(), key=lambda kv: -kv[1]) if c >= 12]
+    _TRIAL.clear()
+    _TRIAL.update(state="running", names=names)
+    task = asyncio.create_task(llm.trial(samples, names, count, _TRIAL))
+    request.app["trial_task"] = task
+    return web.json_response({"started": True, "n": count, "names": names})
 
 
 async def boxes_get(_request: web.Request) -> web.Response:
@@ -1069,6 +1132,10 @@ def make_app() -> web.Application:
             web.get("/reference/crop/{day}/{id}", reference_crop),
             web.post("/marks", marks_add),
             web.get("/boxes", boxes_get),
+            web.post("/ask", ask_endpoint),
+            web.get("/llm", llm_get),
+            web.get("/llm/trial", llm_trial_get),
+            web.post("/llm/trial", llm_trial_start),
             web.get("/inbox", inbox_get),
             web.post("/inbox/ack", inbox_ack),
             web.get("/groups", groups_get),
