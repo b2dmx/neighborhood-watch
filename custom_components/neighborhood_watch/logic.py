@@ -498,6 +498,21 @@ def in_time_window(now: time, start: time, end: time) -> bool:
     return now >= start or now < end
 
 
+def in_schedule(now: datetime, start: time | None, end: time | None, days: Iterable[int] = ()) -> bool:
+    """Inside a daily window on its days. No times: all day. `days`: weekdays (0 = Monday)
+    the window starts on; none: every day. A window past midnight belongs to the day it
+    started on."""
+    days = set(days)
+    day = now.weekday()
+    if start is not None and end is not None and start != end:
+        clock_now = now.time()
+        if not in_time_window(clock_now, start, end):
+            return False
+        if start > end and clock_now < end:
+            day = (day - 1) % 7
+    return not days or day in days
+
+
 def is_night(now: time, start: time, end: time, dark: bool, use_dark: bool = True) -> bool:
     """Whichever is wider: the clock window, or sun-down."""
     return in_time_window(now, start, end) or (use_dark and dark)

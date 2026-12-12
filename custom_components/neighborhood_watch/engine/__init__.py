@@ -223,7 +223,9 @@ class WatchEngine(ChecksMixin, AiMixin, LocalMixin, ReviewMixin, AlertsMixin, Ph
     def _recipient(pid: str, d: Mapping[str, Any]) -> RecipientConfig:
         # Before 0.44 a person had one quiet-hours window.
         one = [[d.get(CONF_QUIET_START), d.get(CONF_QUIET_END)]]
-        times = tuple((str(s), str(e)) for s, e in d.get(CONF_QUIET_TIMES, one) if s and e)
+        times = tuple(
+            (str(w[0]), str(w[1]), tuple(w[2]) if len(w) > 2 else ()) for w in d.get(CONF_QUIET_TIMES, one) if w[0] and w[1]
+        )
         return RecipientConfig(
             quiet_times=times,
             subentry_id=pid,
@@ -311,8 +313,11 @@ class WatchEngine(ChecksMixin, AiMixin, LocalMixin, ReviewMixin, AlertsMixin, Ph
         return alertlist.gets(alert, person.subentry_id, self.alert_off)
 
     def specs_for(self, person: RecipientConfig) -> list[logic.AlertSpec]:
-        """The alerts this person gets."""
-        return [alertlist.spec(a) for a in self.alert_list if self.alert_gets(a, person)]
+        """The alerts this person gets, of those on at this time of day and week."""
+        now = dt_util.now()
+        return [
+            alertlist.spec(a) for a in self.alert_list if self.alert_gets(a, person) and alertlist.active(a, now)
+        ]
 
     def alert_label(self, alert: Mapping[str, Any]) -> str:
         names = {a.named.token: a.name for a in self.animals.values()} | {w.lower(): w for w in self.wildlife}

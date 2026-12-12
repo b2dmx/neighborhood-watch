@@ -115,3 +115,30 @@ def test_the_converted_alerts_decide_as_the_old_rules_did():
     assert urgency("Milo", "yard") is None and urgency("Milo", "garage") == "critical"  # off, but the garage rings
     assert urgency("Fox", "yard") is None and urgency("Fox", "garage", "low") == "critical"
     assert urgency("Nothing", "garage", "low") == "critical" and urgency("Nothing", "garage", "high") is None
+
+
+def test_an_alert_can_have_a_time_window_and_days():
+    made = alertlist.clean(
+        {"what": ["pets"], "where": ["*"], "start": "22:00", "end": "06:00:00", "days": [4, 0, 4]}, ["yard"], PEOPLE
+    )
+    assert (made["start"], made["end"], made["days"]) == ("22:00:00", "06:00:00", [0, 4])
+    always = alertlist.clean({"what": ["pets"], "where": ["*"], "days": [0, 1, 2, 3, 4, 5, 6]}, ["yard"], PEOPLE)
+    assert (always["start"], always["end"], always["days"]) == (None, None, [])  # every day is stored as none
+    for bad in ({"start": "22:00"}, {"start": "22:00", "end": "22:00"}, {"start": "late", "end": "06:00"}, {"days": [7]}, {"days": ["x"]}):
+        with pytest.raises(ValueError):
+            alertlist.clean({"what": ["pets"], "where": ["*"], **bad}, ["yard"], PEOPLE)
+
+
+def test_when_an_alert_is_on():
+    from datetime import datetime
+
+    monday_night, tuesday_early, tuesday_noon = datetime(2026, 1, 5, 23, 0), datetime(2026, 1, 6, 1, 0), datetime(2026, 1, 6, 12, 0)
+    assert monday_night.weekday() == 0
+    nights = {"start": "22:00:00", "end": "06:00:00", "days": [0]}  # Monday nights
+    assert alertlist.active(nights, monday_night)
+    assert alertlist.active(nights, tuesday_early)  # still Monday's window
+    assert not alertlist.active(nights, tuesday_noon)
+    assert not alertlist.active({**nights, "days": [1]}, tuesday_early)  # Tuesday's starts at 22:00
+    assert alertlist.active({"days": [1]}, tuesday_noon) and not alertlist.active({"days": [0]}, tuesday_noon)
+    assert alertlist.active({}, tuesday_noon)  # an alert from before schedules: always
+    assert not alertlist.active({"start": "09:00:00", "end": "11:00:00"}, tuesday_noon)

@@ -1022,9 +1022,9 @@ class WatchOptionsFlow(OptionsFlow):
             else:
                 # This form has the first quiet-hours window; more (added on the sidebar
                 # page's Alerts tab) are kept.
-                more = list((stored or {}).get(CONF_QUIET_TIMES) or [])[1:]
-                first = [[start, end]] if start and end else []
-                data[CONF_QUIET_TIMES] = first + [w for w in more if w != [start, end]]
+                was = list((stored or {}).get(CONF_QUIET_TIMES) or [])
+                first = [[start, end, *(was[0][2:] if was else [])]] if start and end else []  # its days stay
+                data[CONF_QUIET_TIMES] = first + [w for w in was[1:] if w not in first]
                 people[editing or uuid4().hex] = data
                 return self._save({CONF_PEOPLE: people})
         schema = _recipient_schema(

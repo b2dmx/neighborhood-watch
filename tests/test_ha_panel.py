@@ -301,3 +301,48 @@ async def test_alerts_tab_saves_any_number_of_quiet_hours(hass, watch, hass_ws_c
     stored = entry.options["people"][bo["id"]]
     assert (stored["quiet_times"], stored["quiet_start"], stored["quiet_end"]) == ([], None, None)
     assert (await _ask(ws, 9, "alerts"))["result"]["people"][1]["quiet_times"] == []
+
+
+async def test_alerts_tab_sends_a_test_of_one_alert_to_one_person(hass, watch, hass_ws_client):
+    from .helpers import add_alert
+
+    ws = await hass_ws_client(hass)
+    made = await add_alert(hass, watch, what=["animal:milo"], where=["yard"], ring=True)
+    ann, bo = (await _ask(ws, 1, "alerts"))["result"]["people"]
+    result = (await _ask(ws, 2, "alerts/test", alert_id=made["id"], person=bo["id"]))["result"]
+    assert result == {"sent": True, "rings": True, "why": ""}
+    (sent,) = watch["sent"]
+    assert (sent["to"], sent["title"]) == ("bo", "TEST · Milo — Yard")
+    assert sent["data"]["push"]["interruption-level"] == "critical"
+    # Ann is at work (a quiet place): it arrives, as a normal one, and says why.
+    result = (await _ask(ws, 3, "alerts/test", alert_id=made["id"], person=ann["id"]))["result"]
+    assert result == {"sent": True, "rings": False, "why": "quiet"}
+    assert watch["sent"][-1]["data"]["push"]["interruption-level"] == "active"
+    await _ask(ws, 4, "person/save", person_id=ann["id"], changes={"quiet_mode": "none"})
+    result = (await _ask(ws, 5, "alerts/test", alert_id=made["id"], person=ann["id"]))["result"]
+    assert result == {"sent": False, "why": "quiet"} and len(watch["sent"]) == 2
+    await _ask(ws, 6, "person/save", person_id=bo["id"], changes={}, ring=False)
+    result = (await _ask(ws, 7, "alerts/test", alert_id=made["id"], person=bo["id"]))["result"]
+    assert result == {"sent": True, "rings": False, "why": "person"}
+    gone = await _ask(ws, 8, "alerts/test", alert_id="nope", person=bo["id"])
+    assert gone["success"] is False
+
+
+async def test_alerts_tab_saves_schedules(hass, watch, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    entry = watch["entry"]
+    alert = {"what": ["pets"], "where": ["*"], "start": "22:00:00", "end": "06:00:00", "days": [5, 6]}
+    made = (await _ask(ws, 1, "alerts/save", alert=alert))["result"]
+    await hass.async_block_till_done()
+    saved = next(a for a in entry.options["alert_list"] if a["id"] == made["id"])
+    assert (saved["start"], saved["end"], saved["days"]) == ("22:00:00", "06:00:00", [5, 6])
+    listed = next(a for a in (await _ask(ws, 2, "alerts"))["result"]["alerts"] if a["id"] == made["id"])
+    assert (listed["start"], listed["days"]) == ("22:00:00", [5, 6])
+    bo = (await _ask(ws, 3, "alerts"))["result"]["people"][1]
+    times = [["22:00", "06:00", [0, 1, 2, 3, 4]], ["22:00", "06:00", [0, 1, 2, 3, 4, 5, 6]], {"start": "13:00", "end": "14:00", "days": [6]}]
+    assert (await _ask(ws, 4, "person/save", person_id=bo["id"], changes={"quiet_times": times}))["success"]
+    stored = entry.options["people"][bo["id"]]["quiet_times"]
+    assert stored == [["13:00:00", "14:00:00", [6]], ["22:00:00", "06:00:00"], ["22:00:00", "06:00:00", [0, 1, 2, 3, 4]]]
+    assert (await _ask(ws, 5, "alerts"))["result"]["people"][1]["quiet_times"] == stored
+    bad = await _ask(ws, 6, "person/save", person_id=bo["id"], changes={"quiet_times": [["22:00", "06:00", [9]]]})
+    assert bad["success"] is False

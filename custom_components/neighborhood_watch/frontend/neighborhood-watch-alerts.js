@@ -16,6 +16,32 @@ export const SURE = [
   ["medium", "●●○", "Fairly"],
   ["high", "●●●", "Very"],
 ];
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]; // 0 = Monday, as stored
+// "9 PM" / "9:30 PM" from "21:30:00".
+const clockText = (t) => {
+  const [h, m] = String(t || "").split(":").map(Number);
+  return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "AM" : "PM"}`;
+};
+// Days as words: none stored means every day.
+const daysText = (days) => {
+  if (!days?.length || days.length === 7) return "";
+  const run = days.every((d, i) => i === 0 || d === days[i - 1] + 1);
+  return run && days.length > 2 ? `${DAYS[days[0]]}–${DAYS[days[days.length - 1]]}` : days.map((d) => DAYS[d]).join(", ");
+};
+// When an alert is on, for its row: "" when always.
+const whenText = (a) => [a.start && a.end ? `${clockText(a.start)}–${clockText(a.end)}` : "", daysText(a.days)].filter(Boolean).join(", ");
+// Day buttons: all pressed while none are stored (every day).
+const dayPicks = (days, attr) =>
+  `<div class="picks days" role="group" aria-label="Days">${DAYS.map(
+    (d, i) => `<button class="pick day" ${attr}="${i}" aria-pressed="${!days?.length || days.includes(i)}">${d}</button>`
+  ).join("")}</div>`;
+// One day toggled: [] again once all seven are on; null if that would leave none.
+const toggleDay = (days, day) => {
+  const all = days?.length ? days : [0, 1, 2, 3, 4, 5, 6];
+  const next = all.includes(day) ? all.filter((d) => d !== day) : [...all, day].sort();
+  if (!next.length) return null;
+  return next.length === 7 ? [] : next;
+};
 const GROUP_TITLES = { group: "Groups", animal: "Your animals", wildlife: "Wildlife", other: "Everything else" };
 const VIEW_KEY = "neighborhood-watch-alerts-view";
 
@@ -87,7 +113,13 @@ export const STYLE = `
   }
   .field .label { display: block; font-size: 14px; color: var(--primary-text-color); margin-bottom: 8px; }
   .field .group { gap: 8px; }
-  .hours { display: grid; gap: 10px; }
+  .hours { display: grid; gap: 14px; }
+  .pick.day { min-width: 48px; padding: 6px 8px; }
+  .days { gap: 6px; margin-top: 8px; }
+  .al-edit input[type=time] {
+    font: inherit; font-size: 14px; color: var(--primary-text-color); background: var(--card-background-color);
+    border: 1px solid var(--nw-line); border-radius: 10px; padding: 8px 10px; min-height: 40px;
+  }
   .hours .btn { min-height: 40px; }
   .al-toast {
     position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 9; max-width: calc(100vw - 32px);
@@ -350,10 +382,11 @@ export class AlertsView {
       const li = document.createElement("li");
       li.className = "al-row";
       const sure = alert.what.every((t) => t === "motion") ? "" : ` · <span class="dots" aria-label="${esc((SURE.find(([k]) => k === alert.sure) || SURE[1])[2])}">${dotsOf(alert.sure)}</span>`;
+      const when = whenText(alert) ? ` · ${esc(whenText(alert))}` : "";
       const except = alert.except?.length ? ` · except ${esc(alert.except.map((n) => n.replace(/\b\w/g, (c) => c.toUpperCase())).join(", "))}` : "";
       li.innerHTML = `<button class="item" aria-label="Change the ${esc(alert.label)} alert">
           <span class="text"><div class="name">${esc(alert.label)}</div>
-          <div class="sub">${esc(this._where(alert))}${sure} · ${alert.ring ? `<span class="rings">rings</span>` : "normal"} · ${alert.every ? "every time" : "once per visit"}${except}</div></span></button>
+          <div class="sub">${esc(this._where(alert))}${sure} · ${alert.ring ? `<span class="rings">rings</span>` : "normal"} · ${alert.every ? "every time" : "once per visit"}${when}${except}</div></span></button>
         <label class="switch"><input type="checkbox" aria-label="${esc(who.name)} gets the ${esc(alert.label)} alert" ${alert.off.includes(who.id) ? "" : "checked"}><span></span></label>`;
       li.querySelector(".item").addEventListener("click", () => this._edit(alert));
       li.querySelector("input").addEventListener("change", async (ev) => {
@@ -375,9 +408,9 @@ export class AlertsView {
   // ---- Create alert / change one ----
 
   _edit(alert) {
-    const fresh = { what: [], where: [EVERY], ring: false, sure: "medium", every: false, except: [], only: [] };
+    const fresh = { what: [], where: [EVERY], ring: false, sure: "medium", every: false, except: [], only: [], start: null, end: null, days: [] };
     const copy = alert
-      ? { id: alert.id, what: [...alert.what], where: [...alert.where], ring: alert.ring, sure: alert.sure, every: alert.every, except: [...(alert.except || [])], only: [...(alert.only || [])] }
+      ? { id: alert.id, what: [...alert.what], where: [...alert.where], ring: alert.ring, sure: alert.sure, every: alert.every, except: [...(alert.except || [])], only: [...(alert.only || [])], start: alert.start || null, end: alert.end || null, days: [...(alert.days || [])] }
       : fresh;
     this.editing = { alert: copy, isNew: !alert, label: alert?.label, start: JSON.stringify(copy) };
     this.draw();
@@ -426,6 +459,12 @@ export class AlertsView {
             <label><input type="radio" name="al-every" value="1" ${a.every ? "checked" : ""}>Every time</label>
             <label><input type="radio" name="al-every" value="" ${a.every ? "" : "checked"}>Once per visit</label></div></div>
         <div class="hint">Once per visit: later sightings in the same visit update the alert without a sound. How long a visit lasts is each camera's Cooldown.</div>
+        <h4>4. When</h4>
+        <div class="group"><input type="time" id="al-from" aria-label="Only from" value="${esc((a.start || "").slice(0, 5))}">
+          <span>to</span><input type="time" id="al-to" aria-label="Only until" value="${esc((a.end || "").slice(0, 5))}">
+          ${a.start || a.end ? `<button class="btn quiet" id="al-anytime">Any time</button>` : ""}</div>
+        ${dayPicks(a.days, "data-day")}
+        <div class="hint">Leave the times empty for all day. Days that are off: no alert that day. Missing mode ignores this.</div>
         <h4>Who gets it</h4>
         <div class="seg" role="radiogroup" aria-label="Who gets it">
           <label><input type="radio" name="al-only" value="" ${a.only.length ? "" : "checked"}>Everyone</label>
@@ -435,7 +474,8 @@ export class AlertsView {
           .join("")}</div>` : ""}
       </div>
       <div class="al-foot">
-        ${this.editing.isNew ? "" : `<button class="btn danger left" id="al-delete">Delete</button>`}
+        ${this.editing.isNew ? "" : `<button class="btn danger left" id="al-delete">Delete</button>
+        ${this.who ? `<button class="btn quiet" id="al-test">Send test to ${esc(this.who.name)}</button>` : ""}`}
         <button class="btn quiet" id="al-cancel">Cancel</button>
         <button class="btn" id="al-save"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${CHECK}"/></svg>Save</button>
       </div>`;
@@ -482,6 +522,50 @@ export class AlertsView {
         redraw(`[name=al-only][value="${r.value}"]`);
       });
     }
+    const time = (id) => {
+      const v = this.box.querySelector(id).value;
+      return v ? `${v}:00` : null;
+    };
+    for (const id of ["#al-from", "#al-to"]) {
+      this.box.querySelector(id).addEventListener("change", () => {
+        const had = Boolean(a.start || a.end);
+        [a.start, a.end] = [time("#al-from"), time("#al-to")];
+        if (had !== Boolean(a.start || a.end)) redraw(id); // the Any time button comes or goes
+      });
+    }
+    this.box.querySelector("#al-anytime")?.addEventListener("click", () => {
+      a.start = a.end = null;
+      redraw("#al-from");
+    });
+    for (const b of this.box.querySelectorAll("[data-day]")) {
+      b.addEventListener("click", () => {
+        const next = toggleDay(a.days, Number(b.dataset.day));
+        if (next === null) return this.toast("Keep at least one day on, or delete the alert.");
+        a.days = next;
+        redraw(`[data-day="${b.dataset.day}"]`);
+      });
+    }
+    this.box.querySelector("#al-test")?.addEventListener("click", async (ev) => {
+      if (this.dirty) return this.toast("Save your changes first: the test sends the saved alert.");
+      const who = this.who;
+      ev.target.disabled = true;
+      try {
+        const r = await this.hass.callWS({ type: `${DOMAIN}/alerts/test`, alert_id: a.id, person: who.id });
+        const text = !r.sent
+          ? `Not sent: ${who.name} is in a quiet place or quiet hours set to no alerts at all.`
+          : r.rings
+            ? `Sent to ${who.name}'s phone. It rings through silent mode.`
+            : r.why === "quiet"
+              ? `Sent to ${who.name}'s phone as a normal alert: they are in a quiet place or quiet hours.`
+              : r.why === "person"
+                ? `Sent to ${who.name}'s phone as a normal alert: ringing is off in their Settings.`
+                : `Sent to ${who.name}'s phone as a normal alert.`;
+        this.toast(text);
+      } catch (err) {
+        this.toast(errText(err));
+      }
+      ev.target.disabled = false;
+    });
     const leave = () => {
       this.editing = null;
       this.draw();
@@ -507,6 +591,8 @@ export class AlertsView {
     save.addEventListener("click", async () => {
       if (!a.what.length) return this.toast("Pick what the alert is for.");
       if (!a.where.length) return this.toast("Pick at least one camera.");
+      if (Boolean(a.start) !== Boolean(a.end)) return this.toast("Set both times, or leave both empty for all day.");
+      if (a.start && a.start === a.end) return this.toast("The two times need to differ.");
       save.disabled = true;
       try {
         await this.hass.callWS({ type: `${DOMAIN}/alerts/save`, alert: a });
@@ -568,10 +654,11 @@ export class AlertsView {
             : `<div class="hint" style="margin: 0">Needs a Home Assistant person for ${esc(who.name)}: set it under More below.</div>`}</div>
         <div class="field"><span class="label">Quiet hours</span>
           <div class="hours">${hoursRows
-            .map(([start, end], i) => `<div class="group" data-hours="${i}">
+            .map(([start, end, days], i) => `<div data-hours="${i}" data-days="${esc(JSON.stringify(days || []))}"><div class="group">
               <input type="time" data-part="0" aria-label="Quiet hours ${i + 1} start" value="${esc((start || "").slice(0, 5))}">
               <span>to</span><input type="time" data-part="1" aria-label="Quiet hours ${i + 1} end" value="${esc((end || "").slice(0, 5))}">
-              <button class="btn quiet" data-drop="${i}" aria-label="Remove quiet hours ${i + 1}">Remove</button></div>`)
+              <button class="btn quiet" data-drop="${i}" aria-label="Remove quiet hours ${i + 1}">Remove</button></div>
+              ${dayPicks(days, `data-hours-day="${i}" data-d`)}</div>`)
             .join("")}</div>
           <button class="btn quiet" id="al-add-hours" style="margin-top: 10px">Add quiet hours</button></div>
         <div class="field"><span class="label" id="al-mode-l">In a quiet place or during quiet hours</span>
@@ -596,9 +683,24 @@ export class AlertsView {
       const full = rows.filter(([s, e]) => s && e);
       if (full.some(([s, e]) => s === e)) return this.toast("Quiet hours need different start and end times.");
       this._newHours = rows.filter(([s, e]) => !(s && e)).length ? { person: who.id, rows: rows.filter(([s, e]) => !(s && e)) } : null;
-      this._savePerson(who, { quiet_times: full.map(([s, e]) => [s.length === 5 ? `${s}:00` : s, e.length === 5 ? `${e}:00` : e]) });
+      const sec = (t) => (t.length === 5 ? `${t}:00` : t);
+      this._savePerson(who, { quiet_times: full.map(([s, e, days]) => (days?.length ? [sec(s), sec(e), days] : [sec(s), sec(e)])) });
     };
-    const readHours = () => [...body.querySelectorAll("[data-hours]")].map((row) => [...row.querySelectorAll("input")].map((i) => i.value));
+    const readHours = () =>
+      [...body.querySelectorAll("[data-hours]")].map((row) => [...[...row.querySelectorAll("input")].map((i) => i.value), JSON.parse(row.dataset.days || "[]")]);
+    for (const b of body.querySelectorAll("[data-hours-day]")) {
+      b.addEventListener("click", () => {
+        const rows = readHours();
+        const i = Number(b.dataset.hoursDay);
+        const next = toggleDay(rows[i][2], Number(b.dataset.d));
+        if (next === null) return this.toast("Keep at least one day on, or remove these quiet hours.");
+        rows[i][2] = next;
+        if (rows[i][0] && rows[i][1]) return saveHours(rows);
+        // Not saved yet (no times): the days wait on the page with it.
+        this._newHours = { person: who.id, rows: rows.filter(([s, e]) => !(s && e)) };
+        this.draw();
+      });
+    }
     for (const input of body.querySelectorAll("[data-hours] input")) {
       input.addEventListener("change", () => {
         const rows = readHours();
@@ -611,7 +713,7 @@ export class AlertsView {
     }
     $("al-add-hours").addEventListener("click", () => {
       const waiting = this._newHours?.person === who.id ? this._newHours.rows : [];
-      this._newHours = { person: who.id, rows: [...waiting, ["", ""]] };
+      this._newHours = { person: who.id, rows: [...waiting, ["", "", []]] };
       this.draw();
       const rows = this.box.querySelectorAll("[data-hours]");
       rows[rows.length - 1]?.querySelector("input")?.focus();

@@ -228,11 +228,12 @@ def _person_changes(changes: dict[str, Any], stored: dict[str, Any], services: l
     if CONF_QUIET_TIMES in out:
         # The first window is also kept where Configure's own form reads it.
         first = out[CONF_QUIET_TIMES][0] if out[CONF_QUIET_TIMES] else [None, None]
-        out[CONF_QUIET_START], out[CONF_QUIET_END] = first
+        out[CONF_QUIET_START], out[CONF_QUIET_END] = first[:2]
     elif CONF_QUIET_START in out or CONF_QUIET_END in out:
         pair = [{**stored, **out}.get(CONF_QUIET_START), {**stored, **out}.get(CONF_QUIET_END)]
-        more = list(stored.get(CONF_QUIET_TIMES) or [])[1:]
-        out[CONF_QUIET_TIMES] = _quiet_times(([pair] if any(pair) else []) + more)
+        was = list(stored.get(CONF_QUIET_TIMES) or [])
+        first = [[*pair, *was[0][2:]]] if was else [pair]  # the first window keeps its days
+        out[CONF_QUIET_TIMES] = _quiet_times((first if any(pair) else []) + was[1:])
     merged = {**stored, **out}
     if merged.get(CONF_QUIET_ZONES) and not merged.get(CONF_PERSON):
         raise ValueError("Quiet places go by where their Home Assistant person is: none is set for them.")
@@ -243,16 +244,20 @@ def _quiet_times(value: Any) -> list[list[str]]:
     """Quiet-hours windows as stored: [[start, end], ...], each once, in time order."""
     from homeassistant.util import dt as dt_util  # noqa: PLC0415
 
-    windows: list[list[str]] = []
+    windows: list[list[Any]] = []
     for window in value or []:
-        pair = [window.get("start"), window.get("end")] if isinstance(window, dict) else list(window)
+        if isinstance(window, dict):
+            window = [window.get("start"), window.get("end"), window.get("days") or []]
+        pair, days = list(window[:2]), (window[2] if len(window) > 2 else [])
         times = [dt_util.parse_time(str(t)) if t else None for t in pair]
         if len(times) != 2 or None in times or times[0] == times[1]:
             raise ValueError("Quiet hours need a start and an end, at different times.")
-        stored = [t.strftime("%H:%M:%S") for t in times]
+        stored: list[Any] = [t.strftime("%H:%M:%S") for t in times]
+        if days := alertlist.days(days):  # every day is stored without days
+            stored.append(days)
         if stored not in windows:
             windows.append(stored)
-    return sorted(windows)
+    return sorted(windows, key=lambda w: (w[0], w[1], w[2:] or [[]]))
 
 
 def _picture(hass: HomeAssistant, person: str | None) -> str | None:
@@ -311,7 +316,7 @@ def ws_alerts(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
                     CONF_QUIET_ZONES: r.quiet_zones,
                     CONF_QUIET_START: r.quiet_start,
                     CONF_QUIET_END: r.quiet_end,
-                    CONF_QUIET_TIMES: [list(w) for w in r.quiet_times],
+                    CONF_QUIET_TIMES: [[s, e, list(days)] if days else [s, e] for s, e, days in r.quiet_times],
                     CONF_QUIET_MODE: (stored.get(r.subentry_id) or {}).get(CONF_QUIET_MODE) or QUIET_NORMAL,
                 }
                 for r in sorted(watch.recipients, key=lambda r: r.name.lower())
@@ -424,6 +429,21 @@ async def ws_person_save(hass: HomeAssistant, connection: websocket_api.ActiveCo
         await watch.async_set_critical(person.switch_key, msg["ring"])
     watch.async_update_person(msg["person_id"], changes)
     connection.send_result(msg["id"], {})
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/alerts/test", vol.Required("alert_id"): str, vol.Required("person"): str}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_alert_test(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Send this alert to this person's phone now, as it would arrive."""
+    if (watch := _watch_or_error(hass, connection, msg)) is None:
+        return
+    try:
+        connection.send_result(msg["id"], await watch.async_test_alert(msg["alert_id"], msg["person"]))
+    except ValueError as err:
+        connection.send_error(msg["id"], "not_found", str(err))
 
 
 # What "Copy to" carries over: everything about alerts, nothing about who or which phone.
@@ -544,7 +564,7 @@ async def _vision_post(hass: HomeAssistant, connection: websocket_api.ActiveConn
 async def async_register_panel(hass: HomeAssistant, version: str) -> None:
     for command in (
         ws_roster, ws_vision, ws_vision_settings, ws_vision_train, ws_vision_train_stop, ws_vision_train_undo,
-        ws_alerts, ws_alert_save, ws_alert_delete, ws_alert_toggle, ws_person_save, ws_person_copy, ws_person_add,
+        ws_alerts, ws_alert_save, ws_alert_delete, ws_alert_toggle, ws_alert_test, ws_person_save, ws_person_copy, ws_person_add,
     ):
         websocket_api.async_register_command(hass, command)
     if getattr(hass, "http", None) is None or "frontend" not in hass.config.components:

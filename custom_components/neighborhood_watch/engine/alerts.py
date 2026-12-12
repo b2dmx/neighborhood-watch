@@ -183,10 +183,10 @@ class AlertsMixin:
 
     def _quiet(self, person: RecipientConfig) -> bool:
         """In one of the person's quiet zones (work) or inside their quiet hours."""
-        now = dt_util.now().time()
-        for window in person.quiet_times:
-            start, end = (dt_util.parse_time(t) for t in window)
-            if start and end and start != end and logic.in_time_window(now, start, end):
+        now = dt_util.now()
+        for first, last, days in person.quiet_times:
+            start, end = dt_util.parse_time(first), dt_util.parse_time(last)
+            if start and end and start != end and logic.in_schedule(now, start, end, days):
                 return True
         if not person.person or not person.quiet_zones:
             return False
@@ -308,6 +308,32 @@ class AlertsMixin:
             logic.NORMAL,
         )
         await self._deliver([(person, alert, "", []) for person in self.recipients])
+
+    async def async_test_alert(self, alert_id: str, person_id: str) -> dict[str, Any]:
+        """Send one alert to one person as it would arrive right now: ringing or not, and
+        held back by their quiet places and hours. Says what happened."""
+        alert = next((a for a in self.alert_list if a["id"] == alert_id), None)
+        person = next((r for r in self.recipients if r.subentry_id == person_id), None)
+        if alert is None or person is None:
+            raise ValueError("That alert or person isn't there any more.")
+        where = alert.get("where") or []
+        cam = next((c for c in self.cameras.values() if logic.EVERY in where or c.slug in where), None)
+        place = cam.name if cam else "your cameras"
+        quiet = self._quiet(person)
+        if quiet and person.quiet_mode == QUIET_NONE:
+            return {"sent": False, "why": "quiet"}
+        rings = bool(alert.get("ring")) and not quiet and self.person_critical_on(person)
+        when = logic.clock(dt_util.now())
+        test = logic.Alert(
+            "animal",
+            f"TEST · {self.alert_label(alert)} — {place}",
+            f"{when} · {logic.BARS[alert.get('sure', logic.MEDIUM)]}",
+            f"test_{alert_id}",
+            logic.CRITICAL if alert.get("ring") else logic.NORMAL,
+        )
+        await self._send(person, test, "", [])
+        why = "" if rings or not alert.get("ring") else ("quiet" if quiet else "person")
+        return {"sent": True, "rings": rings, "why": why}
 
     def test_event(self, cam: CameraConfig, animal: str, confidence: str, candidate: str) -> dict[str, Any]:
         now = dt_util.utcnow()

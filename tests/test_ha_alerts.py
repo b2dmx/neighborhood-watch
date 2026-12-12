@@ -303,3 +303,30 @@ async def test_any_of_a_persons_quiet_hours_counts(hass, watch, freezer):
     await later(freezer, 45)  # 22:45: outside both
     await trigger(hass, "yard")
     assert len(to(watch["sent"], "bo")) == 1
+
+
+async def test_an_alert_only_at_its_times_and_days(hass, watch, freezer):
+    from homeassistant.util import dt as dt_util
+
+    await switch(hass, "switch.neighborhood_watch_any_pet_alert", False)
+    today = dt_util.now().weekday()  # it is 22:00
+    await add_alert(hass, watch, what=["animal:milo"], where=["*"], start="21:00", end="22:30", days=[today])
+    await add_alert(hass, watch, what=["animal:milo"], where=["*"], ring=True, days=[(today + 1) % 7])
+    watch["ai"].say(FIRST, "Milo|high|na|na|", "Milo|high|na|na|")
+    await trigger(hass, "yard")
+    assert [level(m) for m in to(watch["sent"], "bo")] == ["active"]  # the ringing one is for tomorrow
+    await later(freezer, 45)  # 22:45: past its window
+    await trigger(hass, "yard")
+    assert len(to(watch["sent"], "bo")) == 1
+
+
+async def test_quiet_hours_on_some_days_only(hass, watch, freezer):
+    from homeassistant.util import dt as dt_util
+
+    w = watch["entry"].runtime_data
+    today = dt_util.now().weekday()
+    w.async_update_person(person(watch, "Bo"), {"quiet_times": [["21:00:00", "23:00:00", [(today + 1) % 7]]], "quiet_mode": "none"})
+    w.async_update_person(person(watch, "Dee"), {"quiet_times": [["21:00:00", "23:00:00", [today]]], "quiet_mode": "none"})
+    watch["ai"].say(FIRST, "Milo|high|na|na|")
+    await trigger(hass, "yard")
+    assert len(to(watch["sent"], "bo")) == 1 and to(watch["sent"], "dee") == []

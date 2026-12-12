@@ -4,11 +4,14 @@
 A stored alert:
   {"id", "what": [tokens], "where": ["*"] or [camera slugs], "ring": bool,
    "sure": "low" | "medium" | "high", "every": bool, "except": [lower-case names],
-   "only": [person ids]}  # empty: everyone
+   "only": [person ids],  # empty: everyone
+   "start", "end": "HH:MM:SS" or None (both)  # only between these times; None: all day
+   "days": [0-6]}  # weekdays (0 = Monday); empty: every day
 """
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from datetime import datetime, time
 from typing import Any
 from uuid import uuid4
 
@@ -55,7 +58,11 @@ def clean(raw: Mapping[str, Any], cameras: Iterable[str], people: Iterable[str])
     if sure not in LEVELS:
         raise ValueError("How sure must be low, medium or high.")
     everyone = set(people)
+    start, end = window(raw.get("start"), raw.get("end"))
     return {
+        "start": start,
+        "end": end,
+        "days": days(raw.get("days")),
         "id": str(raw.get("id") or new_id()),
         "what": what,
         "where": where,
@@ -65,6 +72,39 @@ def clean(raw: Mapping[str, Any], cameras: Iterable[str], people: Iterable[str])
         "except": sorted({str(n).strip().lower() for n in raw.get("except") or [] if str(n).strip()}),
         "only": [p for p in dict.fromkeys(raw.get("only") or []) if p in everyone],
     }
+
+
+def _time(value: Any) -> time | None:
+    try:
+        return time.fromisoformat(str(value).strip()) if value else None
+    except ValueError:
+        return None
+
+
+def window(start: Any, end: Any) -> tuple[str | None, str | None]:
+    """A daily time window as stored: both times or neither. ValueError in plain words."""
+    if not start and not end:
+        return None, None
+    first, last = _time(start), _time(end)
+    if first is None or last is None or first == last:
+        raise ValueError("A time window needs a start and an end, at different times.")
+    return first.strftime("%H:%M:%S"), last.strftime("%H:%M:%S")
+
+
+def days(value: Any) -> list[int]:
+    """Weekdays as stored (0 = Monday), in order; every day is stored as none."""
+    try:
+        picked = sorted({int(d) for d in value or []})
+    except (TypeError, ValueError):
+        raise ValueError("Days are Monday to Sunday.") from None
+    if any(d < 0 or d > 6 for d in picked):
+        raise ValueError("Days are Monday to Sunday.")
+    return [] if len(picked) == 7 else picked
+
+
+def active(alert: Mapping[str, Any], now: datetime) -> bool:
+    """Is this alert on at this (local) time: inside its time window, on one of its days."""
+    return logic.in_schedule(now, _time(alert.get("start")), _time(alert.get("end")), alert.get("days") or ())
 
 
 def spec(alert: Mapping[str, Any]) -> logic.AlertSpec:
