@@ -11,7 +11,7 @@ from collections import OrderedDict
 import logging
 import asyncio
 from bisect import bisect_right
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -34,13 +34,10 @@ from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util, slugify
 
-from .. import logic
+from .. import alertlist, logic
 from ..const import (
-    BUILTIN_KEYS,
-    CONF_ALERT_AT,
+    CONF_ALERT_LIST,
     CONF_DATASET,
-    CONF_CRITICAL_AT,
-    CONF_CRITICAL_EXCEPT,
     CONF_CRITICAL_SOUND,
     CONF_CRITICAL_VOLUME,
     CONF_DETER_LIGHTS,
@@ -120,7 +117,6 @@ from .models import (
     RecipientConfig,
     TICK,
     _appearance,
-    builtin_switch_key,
 )
 
 _LOGGER = logging.getLogger(__package__)
@@ -189,7 +185,6 @@ class WatchEngine(ChecksMixin, AiMixin, LocalMixin, ReviewMixin, AlertsMixin, Ph
                     missing_mode_minutes=float(d.get(CONF_MISSING_COOLDOWN, 0)),
                 ),
                 reopened_by=list(d.get(CONF_REOPENED_BY) or []),
-                critical_except=frozenset(n.lower() for n in d.get(CONF_CRITICAL_EXCEPT) or []),
                 interval=float(d.get(CONF_INTERVAL) or 0),
                 ai_notes=(d.get(CONF_AI_NOTES) or "").strip(),
                 deter_lights=list(d.get(CONF_DETER_LIGHTS) or []),
@@ -197,22 +192,7 @@ class WatchEngine(ChecksMixin, AiMixin, LocalMixin, ReviewMixin, AlertsMixin, Ph
                 deter_sound=d.get(CONF_DETER_SOUND) or None,
             )
         for pid, d in (self.options.get(CONF_PEOPLE) or {}).items():
-            self.recipients.append(
-                RecipientConfig(
-                    subentry_id=pid,
-                    name=d[CONF_NAME],
-                    person=d.get(CONF_PERSON) or None,
-                    notify=d[CONF_NOTIFY],
-                    quiet_zones=list(d.get(CONF_QUIET_ZONES) or []),
-                    missing_alerts=bool(d.get(CONF_MISSING_ALERTS)),
-                    sound=d.get(CONF_CRITICAL_SOUND) or "default",
-                    volume=float(d.get(CONF_CRITICAL_VOLUME, 0.7)),
-                    muted=frozenset(n.lower() for n in d.get(CONF_MUTED) or []),
-                    quiet_mode=d.get(CONF_QUIET_MODE) or QUIET_NORMAL,
-                    quiet_start=d.get(CONF_QUIET_START) or None,
-                    quiet_end=d.get(CONF_QUIET_END) or None,
-                )
-            )
+            self.recipients.append(self._recipient(pid, d))
         for subentry in self.entry.subentries.values():
             if subentry.subentry_type != SUBENTRY_ANIMAL:
                 continue
@@ -235,10 +215,43 @@ class WatchEngine(ChecksMixin, AiMixin, LocalMixin, ReviewMixin, AlertsMixin, Ph
                 known_location=d.get(CONF_KNOWN_LOCATION),
                 appearance=_appearance(d.get(CONF_APPEARANCE)),
                 sprite=d.get(CONF_SPRITE) or None,
-                alert_at=logic.cameras(d.get(CONF_ALERT_AT, [logic.EVERY])),
-                critical_at=logic.cameras(d.get(CONF_CRITICAL_AT, [])),
             )
         self._animal_keys = frozenset(a.key for a in self.animals.values())
+
+    @staticmethod
+    def _recipient(pid: str, d: Mapping[str, Any]) -> RecipientConfig:
+        return RecipientConfig(
+            subentry_id=pid,
+            name=d[CONF_NAME],
+            person=d.get(CONF_PERSON) or None,
+            notify=d[CONF_NOTIFY],
+            quiet_zones=list(d.get(CONF_QUIET_ZONES) or []),
+            missing_alerts=bool(d.get(CONF_MISSING_ALERTS)),
+            sound=d.get(CONF_CRITICAL_SOUND) or "default",
+            volume=float(d.get(CONF_CRITICAL_VOLUME, 0.7)),
+            muted=frozenset(n.lower() for n in d.get(CONF_MUTED) or []),
+            quiet_mode=d.get(CONF_QUIET_MODE) or QUIET_NORMAL,
+            quiet_start=d.get(CONF_QUIET_START) or None,
+            quiet_end=d.get(CONF_QUIET_END) or None,
+        )
+
+    def async_update_person(self, pid: str, changes: Mapping[str, Any]) -> None:
+        """A person's alert settings changed on the sidebar page: in effect at once, without
+        a reload (their phone is the exception: its switch moves to the new phone's device)."""
+        people = dict(self.entry.options.get(CONF_PEOPLE) or {})
+        stored = dict(people[pid])
+        updated = {**stored, **changes}
+        if updated == stored:
+            return
+        people[pid] = updated
+        if updated.get(CONF_NOTIFY) == stored.get(CONF_NOTIFY):
+            self.own_updates += 1
+            self.options[CONF_PEOPLE] = people
+            self.recipients = [
+                self._recipient(pid, updated) if r.subentry_id == pid else r for r in self.recipients
+            ]
+        self.hass.config_entries.async_update_entry(self.entry, options={**self.entry.options, CONF_PEOPLE: people})
+        self._notify()
 
     @property
     def rules(self) -> dict[str, logic.AnimalRule]:
@@ -264,9 +277,10 @@ class WatchEngine(ChecksMixin, AiMixin, LocalMixin, ReviewMixin, AlertsMixin, Ph
         """Any animal that isn't one of yours."""
         return name != logic.NOTHING and logic.is_wildlife(name, self._animal_keys)
 
-    def critical_on(self, key: str) -> bool:
-        """A Critical alerts switch (camera, animal, wildlife or catch-all). All start off."""
-        return bool(self.data.setdefault("critical", {}).get(key))
+    @property
+    def named(self) -> dict[str, logic.Named]:
+        """Your animals by lower-case name, as the alerts see them."""
+        return {a.key: a.named for a in self.animals.values()}
 
     async def async_set_critical(self, key: str, on: bool) -> None:
         self.data.setdefault("critical", {})[key] = on
@@ -274,17 +288,68 @@ class WatchEngine(ChecksMixin, AiMixin, LocalMixin, ReviewMixin, AlertsMixin, Ph
         self._notify()
 
     def person_critical_on(self, person: RecipientConfig) -> bool:
-        """A person's "gets critical alerts" switch; starts on."""
+        """A person's "alerts can ring through silent mode" switch; starts on."""
         return bool(self.data.setdefault("critical", {}).get(person.switch_key, True))
 
-    def alerts_on(self, key: str) -> bool:
-        """An animal's Alerts switch: off pauses its alerts without losing its cameras."""
-        return bool(self.data.setdefault("alerts", {}).get(key, True))
+    # --- the alert list ---
 
-    async def async_set_alerts(self, key: str, on: bool) -> None:
-        self.data.setdefault("alerts", {})[key] = on
+    @property
+    def alert_list(self) -> list[dict[str, Any]]:
+        return list(self.options.get(CONF_ALERT_LIST) or [])
+
+    @property
+    def alert_off(self) -> dict[str, list[str]]:
+        """Per alert id: the people who switched it off for themselves."""
+        return self.data.setdefault("alert_off", {})
+
+    def alert_gets(self, alert: Mapping[str, Any], person: RecipientConfig) -> bool:
+        return alertlist.gets(alert, person.subentry_id, self.alert_off)
+
+    def specs_for(self, person: RecipientConfig) -> list[logic.AlertSpec]:
+        """The alerts this person gets."""
+        return [alertlist.spec(a) for a in self.alert_list if self.alert_gets(a, person)]
+
+    def alert_label(self, alert: Mapping[str, Any]) -> str:
+        names = {a.named.token: a.name for a in self.animals.values()} | {w.lower(): w for w in self.wildlife}
+        return alertlist.label(alert, names)
+
+    async def async_set_alert(self, alert_id: str, people: Iterable[str], on: bool) -> None:
+        """Switch an alert on or off for these people (ids); the others keep theirs."""
+        off = set(self.alert_off.get(alert_id) or ())
+        off = off - set(people) if on else off | set(people)
+        if off:
+            self.alert_off[alert_id] = sorted(off)
+        else:
+            self.alert_off.pop(alert_id, None)
         self._save()
         self._notify()
+
+    def async_save_options(self, changes: Mapping[str, Any]) -> None:
+        """Settings changed from the sidebar page: saved, and the integration reloads."""
+        self.hass.config_entries.async_update_entry(self.entry, options={**self.entry.options, **changes})
+
+    def _alert_list_from_older_settings(self) -> None:
+        """Before 0.43 alerts were set per animal, per catch-all and per camera, with
+        switches beside them. Once: the same alerts, as the alert list."""
+        if CONF_ALERT_LIST in self.entry.options:
+            return
+        alerts, off = alertlist.from_legacy(
+            self.entry.options,
+            [
+                {**s.data, CONF_NAME: s.data.get(CONF_NAME) or s.title, CONF_SLUG: s.data.get(CONF_SLUG) or slugify(s.data.get(CONF_NAME) or s.title)}
+                for s in self.entry.subentries.values()
+                if s.subentry_type == SUBENTRY_ANIMAL
+            ],
+            self.data.get("alerts") or {},
+            self.data.get("critical") or {},
+            [p.subentry_id for p in self.recipients],
+        )
+        self.data["alert_off"] = off
+        self.options[CONF_ALERT_LIST] = alerts
+        self.hass.config_entries.async_update_entry(
+            self.entry, options={**self.entry.options, CONF_ALERT_LIST: alerts}
+        )
+        self._save()
 
     def camera_by_ref(self, ref: str) -> CameraConfig | None:
         ref = ref.strip()
@@ -361,7 +426,9 @@ class WatchEngine(ChecksMixin, AiMixin, LocalMixin, ReviewMixin, AlertsMixin, Ph
         for old in ("comparisons", "species"):  # before 0.12: shadow mode and wildlife pages
             self.data.pop(old, None)
         self.data.setdefault("critical", {})
-        self.data.setdefault("alerts", {})
+        self.data.setdefault("alert_off", {})
+        self._alert_list_from_older_settings()
+        self.data.pop("alerts", None)  # before 0.43: each animal's Alerts switch
         self._prune_removed()
         for record in (self.data.get("scans") or {}).values():
             if record.get("state") == "scanning":  # a restart ended the watch on it
@@ -438,22 +505,19 @@ class WatchEngine(ChecksMixin, AiMixin, LocalMixin, ReviewMixin, AlertsMixin, Ph
 
     def _prune_removed(self) -> None:
         """Forget the state of cameras, animals and people that were removed."""
-        switches = {
-            *(c.switch_key for c in self.cameras.values()),
-            *(a.switch_key for a in self.animals.values()),
-            *(p.switch_key for p in self.recipients),
-            *(builtin_switch_key(k) for k in BUILTIN_KEYS.values()),
-        }
         for key, keep in (
             ("cameras", self.cameras),
             ("animals", self.animals),
             ("missing", self.animals),
-            ("critical", switches),
-            ("alerts", switches),
+            ("critical", {p.switch_key for p in self.recipients}),
+            ("alert_off", {a["id"] for a in self.alert_list}),
         ):
             stored = self.data[key]
             for gone in [k for k in stored if k not in keep]:
                 del stored[gone]
+        people = {p.subentry_id for p in self.recipients}
+        for alert_id, off in self.alert_off.items():
+            self.alert_off[alert_id] = [p for p in off if p in people]
 
     def _deterrent_lights(self) -> list[str]:
         """Every light a deterrent turned on and still owes turning off; forgets them."""

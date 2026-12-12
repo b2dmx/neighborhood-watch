@@ -1,21 +1,20 @@
-"""Quick on/off switches, all starting off except Alerts.
+"""Quick on/off switches.
 
-Each named animal: Alerts, Critical alerts (rings through silent mode at its
-critical cameras) and Missing mode. Each camera: Critical alerts for anything here
-(anything there rings, except the animals its page lists). The hub: Critical alerts for
-unknown animals, other wildlife and unsure motion, and one per person: gets critical alerts
-(starts on)."""
+Each named animal: Missing mode. Each alert on the alert list: on or off for everyone who
+gets it (each person's own choice is on the sidebar page's Alerts tab). Each person: their
+alerts can ring through silent mode (starts on)."""
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import WatchConfigEntry
-from .const import BUILTIN_KEYS
-from .engine import CameraConfig, RecipientConfig, WatchEngine, builtin_switch_key
+from .engine import RecipientConfig, WatchEngine
 from .entity import WatchEntity, phone_device
 
 
@@ -25,19 +24,22 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     watch = entry.runtime_data
+    made: list[SwitchEntity] = []
     for subject in watch.animals.values():
-        entities: list[SwitchEntity] = [
-            Alerts(watch, "alerts", animal=subject),
-            CriticalAlerts(watch, "critical_alerts", animal=subject),
-            MissingMode(watch, "missing_mode", animal=subject),
-        ]
-        async_add_entities(entities, config_subentry_id=subject.subentry_id)
-    for cam in watch.cameras.values():
-        async_add_entities([CameraCritical(watch, cam)])
-    # The catch-alls (unknown animals, other wildlife, unsure motion) live on the hub.
-    async_add_entities([CatchAllCritical(watch, f"{key}_critical") for key in BUILTIN_KEYS.values()])
-    for person in watch.recipients:
-        async_add_entities([PersonCritical(watch, person)])  # on their phone, else the hub
+        missing = MissingMode(watch, "missing_mode", animal=subject)
+        made.append(missing)
+        async_add_entities([missing], config_subentry_id=subject.subentry_id)
+    alerts = [AlertSwitch(watch, alert) for alert in watch.alert_list]
+    people = [PersonCritical(watch, person) for person in watch.recipients]  # on their phone, else the hub
+    made += [*alerts, *people]
+    async_add_entities([*alerts, *people])
+    # Switches that are gone: a removed alert's, and the ones from before the alert list
+    # (each animal's Alerts and Critical alerts, each camera's and catch-all's Critical alerts).
+    wanted = {e.unique_id for e in made}
+    registry = er.async_get(hass)
+    for ent in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if ent.domain == "switch" and ent.unique_id not in wanted:
+            registry.async_remove(ent.entity_id)
 
 
 class MissingMode(WatchEntity, SwitchEntity):
@@ -54,56 +56,46 @@ class MissingMode(WatchEntity, SwitchEntity):
         await self.watch.async_set_missing_mode(self.animal, False)
 
 
-class Alerts(WatchEntity, SwitchEntity):
-    """Pauses an animal's alerts without losing where they're set to go."""
+class AlertSwitch(WatchEntity, SwitchEntity):
+    """One alert from the alert list: on while anyone gets it. Turning it off or on does so
+    for everyone it is for."""
 
     _attr_icon = "mdi:bell"
 
+    def __init__(self, watch: WatchEngine, alert: Mapping[str, Any]) -> None:
+        super().__init__(watch, f"alert_{alert['id']}")
+        self.alert = alert
+        # The dashboard card finds the alerts by this key; the name is the alert's own.
+        self._attr_translation_key = "alert"
+        self._attr_name = f"{watch.alert_label(alert)} alert" + (" (rings)" if alert.get("ring") else "")
+        where = alert.get("where") or []
+        names = {c.slug: c.name for c in watch.cameras.values()}
+        self._attr_extra_state_attributes = {
+            "what": watch.alert_label(alert),
+            "where": "All cameras" if "*" in where else ", ".join(names.get(s, s) for s in where),
+            "rings": bool(alert.get("ring")),
+        }
+        if alert.get("ring"):
+            self._attr_icon = "mdi:bell-alert"
+
+    def _people(self) -> list[str]:
+        only = self.alert.get("only") or []
+        return [p.subentry_id for p in self.watch.recipients if not only or p.subentry_id in only]
+
     @property
     def is_on(self) -> bool:
-        return self.watch.alerts_on(self.animal.switch_key)
+        people = self.watch.recipients
+        return not people or any(self.watch.alert_gets(self.alert, p) for p in people)
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        await self.watch.async_set_alerts(self.animal.switch_key, True)
+        await self.watch.async_set_alert(self.alert["id"], self._people(), True)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        await self.watch.async_set_alerts(self.animal.switch_key, False)
-
-
-class CriticalAlerts(WatchEntity, SwitchEntity):
-    _attr_icon = "mdi:bell-alert"
-
-    @property
-    def _key(self) -> str:
-        return (self.camera or self.animal).switch_key
-
-    @property
-    def is_on(self) -> bool:
-        return self.watch.critical_on(self._key)
-
-    async def async_turn_on(self, **kwargs: Any) -> None:
-        await self.watch.async_set_critical(self._key, True)
-
-    async def async_turn_off(self, **kwargs: Any) -> None:
-        await self.watch.async_set_critical(self._key, False)
-
-
-class CameraCritical(CriticalAlerts):
-    """Named apart from an animal's, as it covers everything seen at the camera."""
-
-    def __init__(self, watch: WatchEngine, camera: CameraConfig) -> None:
-        super().__init__(watch, "critical_alerts", camera=camera)  # keeps the unique id
-        self._attr_translation_key = "camera_critical"
-
-
-class CatchAllCritical(CriticalAlerts):
-    @property
-    def _key(self) -> str:
-        return builtin_switch_key(self._attr_translation_key.removesuffix("_critical"))
+        await self.watch.async_set_alert(self.alert["id"], self._people(), False)
 
 
 class PersonCritical(WatchEntity, SwitchEntity):
-    """Off: this person's critical alerts arrive as normal notifications."""
+    """Off: this person's ringing alerts arrive as normal notifications."""
 
     _attr_icon = "mdi:bell-ring"
 

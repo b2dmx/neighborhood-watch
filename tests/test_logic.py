@@ -181,9 +181,8 @@ def test_box_line_is_read_and_kept_out_of_the_answer():
 
 
 def test_no_answer_alerts_like_unsure_motion():
-    builtins = {logic.BUILTIN_MOTION: "motion"}
     v = decide("", "")
-    assert logic.subject_of(v, {}, builtins) == "motion"
+    assert logic.subject_of(v, {}).name == logic.BUILTIN_MOTION
 
 
 def test_unknown_cat_description_kept_and_trimmed():
@@ -355,37 +354,38 @@ GARAGE = logic.CameraRule("garage", "Garage")
 PORCH = logic.CameraRule("patio", "Patio")
 YARD = logic.CameraRule("yard", "Yard")
 HOUSE = frozenset({"garage", "driveway", "side_gate"})
-ALERTS = {
-    r.key: r
-    for r in (
-        logic.AlertRule("Luna", priority=True),  # medium+ alerts, tentative wording
-        logic.AlertRule("Milo"),
-        logic.AlertRule("Ziggy"),
-        logic.AlertRule("Raccoon", min_confidence="low", repeat_every=True),
-        logic.AlertRule("Opossum", alert_at=frozenset({"garage", "patio"}), min_confidence="low",
-                        critical_at=frozenset({"garage"})),
-        logic.AlertRule("Squirrel", alert_at=frozenset()),
+ANIMALS = {
+    a.name.lower(): a
+    for a in (
+        logic.Named("Luna", priority=True, species="cat", slug="luna"),  # tentative wording
+        logic.Named("Milo", species="cat", slug="milo"),
+        logic.Named("Ziggy", species="dog", slug="ziggy"),
     )
 }
-BUILT = {
-    logic.BUILTIN_UNKNOWN: logic.AlertRule(logic.BUILTIN_UNKNOWN),
-    logic.BUILTIN_OTHER: logic.AlertRule(logic.BUILTIN_OTHER, alert_at=HOUSE, min_confidence="low"),
-    logic.BUILTIN_MOTION: logic.AlertRule(logic.BUILTIN_MOTION, alert_at=HOUSE),
-}
+
+
+def spec(*what, where=E, **how):
+    return logic.AlertSpec("-".join(what), frozenset(what), where, **how)
+
+
+SPECS = [
+    spec("pets"),
+    spec("raccoon", sure="low", every=True),
+    spec("opossum", where=frozenset({"garage", "patio"}), sure="low"),
+    spec("unknown"),
+    spec("other", where=HOUSE, sure="low"),
+    spec("motion", where=HOUSE),
+]
+# Rings for anything in the garage, except Luna.
+GARAGE_RINGS = spec("*", where=frozenset({"garage"}), ring=True, sure="low", exceptions=frozenset({"luna"}))
 
 
 def verdict(animal, confidence="high", named=(), description=""):
     return logic.Verdict(animal, confidence, "na", description, "", "", "", tuple(named or [animal.lower()]))
 
 
-def plan(v, cam, rules=None, missing=(), **kw):
-    return logic.plan_alerts(v, cam, rules or ALERTS, BUILT, missing, "9:05 PM", **kw)
-
-
-def switched(name, **changes):
-    from dataclasses import replace
-
-    return {**ALERTS, name.lower(): replace(ALERTS[name.lower()], **changes)}
+def plan(v, cam, specs=None, missing=(), **kw):
+    return logic.plan_alerts(v, cam, ANIMALS, SPECS if specs is None else specs, missing, "9:05 PM", **kw)
 
 
 def test_priority_medium_alerts_tentatively_low_is_silent():
@@ -395,46 +395,65 @@ def test_priority_medium_alerts_tentatively_low_is_silent():
     assert plan(verdict("Luna", "low"), YARD) == []
 
 
-def test_min_confidence_keeps_low_guesses_off_phones():
+def test_how_sure_keeps_low_guesses_off_phones():
     assert plan(verdict("Ziggy", "low"), GARAGE) == []
     (a,) = plan(verdict("Ziggy", "medium"), GARAGE)
     assert a.title == "Possible Ziggy — Garage"
     (a,) = plan(verdict("Milo"), YARD)
     assert a.message == "9:05 PM · ●●●"
+    assert plan(verdict("Milo", "medium"), YARD, [spec("pets", sure="high")]) == []
 
 
-def test_alert_at_limits_where():
+def test_where_limits_an_alert_to_its_cameras():
     assert plan(verdict("Opossum"), YARD) == []
     assert plan(verdict("Opossum"), PORCH)[0].urgency == "normal"
-    assert plan(verdict("Squirrel"), GARAGE) == []
+    assert plan(verdict("Squirrel"), YARD) == []  # other wildlife: only around the house
 
 
-def test_animal_critical_at_its_cameras_only_when_switched_on():
-    assert plan(verdict("Opossum"), GARAGE)[0].urgency == "normal"
-    rules = switched("Opossum", critical_on=True)
-    assert plan(verdict("Opossum"), GARAGE, rules)[0].urgency == "critical"
-    assert plan(verdict("Opossum"), PORCH, rules)[0].urgency == "normal"
+def test_an_alert_is_for_one_or_more_animals_or_groups():
+    cats = [spec("species:cat")]
+    assert plan(verdict("Milo"), YARD, cats) and plan(verdict("Luna"), YARD, cats)
+    assert plan(verdict("Ziggy"), YARD, cats) == []  # a dog
+    both = [spec("animal:milo", "raccoon")]
+    assert plan(verdict("Milo"), YARD, both) and plan(verdict("Raccoon"), YARD, both)
+    assert plan(verdict("Luna"), YARD, both) == []
+    wild = [spec("wildlife")]
+    assert plan(verdict("Raccoon"), YARD, wild) and plan(verdict("Skunk"), YARD, wild, pests={"skunk"})
+    assert plan(verdict("Milo"), YARD, wild) == [] and plan(verdict("Unknown Cat"), YARD, wild) == []
+    assert plan(verdict("Milo"), YARD, []) == []  # no alert for it: nothing
 
 
-def test_garage_critical_rings_for_anything_except_allowed():
-    garage = logic.CameraRule("garage", "Garage", critical=True, allowed=frozenset({"luna"}))
-    assert plan(verdict("Milo"), garage)[0].urgency == "critical"
-    assert plan(verdict("Raccoon", "low"), garage)[0].urgency == "critical"
-    assert plan(verdict("Unknown Cat", "medium"), garage)[0].urgency == "critical"
-    assert plan(verdict("Nothing", "low"), garage)[0].urgency == "critical"
-    (a,) = plan(verdict("Luna", "high"), garage)
-    assert a.urgency == "normal"  # Luna is allowed in the garage
-    assert plan(verdict("Nothing", "high"), garage) == []  # a confident empty frame never alerts
-    assert plan(verdict("Spider Web"), garage) == []
+def test_an_animal_keeps_its_alerts_when_renamed():
+    renamed = {"shadow": logic.Named("Shadow", species="cat", slug="milo")}
+    (a,) = logic.plan_alerts(verdict("Shadow"), YARD, renamed, [spec("animal:milo")], (), "9:05 PM")
+    assert a.title == "Shadow — Yard"
 
 
-def test_critical_overrides_dont_alert():
-    garage = logic.CameraRule("garage", "Garage", critical=True)
-    assert plan(verdict("Squirrel"), garage)[0].urgency == "critical"
-    off = switched("Milo", alerts_on=False)
-    assert plan(verdict("Milo"), YARD, off) == []
-    assert plan(verdict("Milo"), garage, off)[0].urgency == "critical"
-    assert plan(verdict("Ziggy", "low"), garage)[0].urgency == "critical"
+def test_overlapping_alerts_send_one_and_the_strongest_wins():
+    specs = [*SPECS, spec("animal:milo", where=frozenset({"garage"}), ring=True)]
+    (a,) = plan(verdict("Milo"), GARAGE, specs)
+    assert a.urgency == "critical"
+    (a,) = plan(verdict("Milo"), YARD, specs)
+    assert a.urgency == "normal"
+    # Every time beats once per visit.
+    (a,) = plan(verdict("Milo"), GARAGE, [*SPECS, spec("species:cat", every=True)], repeat=True)
+    assert not a.quiet
+
+
+def test_anything_at_a_camera_rings_except_who_is_left_out():
+    specs = [*SPECS, GARAGE_RINGS]
+    assert plan(verdict("Milo"), GARAGE, specs)[0].urgency == "critical"
+    assert plan(verdict("Raccoon", "low"), GARAGE, specs)[0].urgency == "critical"
+    assert plan(verdict("Unknown Cat", "medium"), GARAGE, specs)[0].urgency == "critical"
+    assert plan(verdict("Nothing", "low"), GARAGE, specs)[0].urgency == "critical"
+    assert plan(verdict("Ziggy", "low"), GARAGE, specs)[0].urgency == "critical"
+    (a,) = plan(verdict("Luna", "high"), GARAGE, specs)
+    assert a.urgency == "normal"  # Luna is left out of the garage one
+    assert plan(verdict("Nothing", "high"), GARAGE, specs) == []  # a confident empty frame never alerts
+    assert plan(verdict("Spider Web"), GARAGE, specs) == []
+    # It covers what has no alert of its own.
+    assert plan(verdict("Milo"), GARAGE, [GARAGE_RINGS])[0].urgency == "critical"
+    assert plan(verdict("Milo"), YARD, [GARAGE_RINGS]) == []
 
 
 def test_missing_mode_any_model_any_confidence_any_camera():
@@ -443,10 +462,8 @@ def test_missing_mode_any_model_any_confidence_any_camera():
     alerts = plan(v, YARD, missing={"luna"})
     assert alerts[0].kind == "missing" and alerts[0].urgency == "critical" and alerts[0].volume == 1.0
     assert alerts[0].audience == "missing" and alerts[0].title == "Missing: possible Luna — Yard"
-    # Even where Luna is allowed and her own alerts are off.
-    garage = logic.CameraRule("garage", "Garage", critical=True, allowed=frozenset({"luna"}))
-    rules = switched("Luna", alerts_on=False, alert_at=frozenset())
-    assert plan(verdict("Luna", "low"), garage, rules, missing={"luna"})[0].kind == "missing"
+    # Even with no alert for her at all.
+    assert plan(verdict("Luna", "low"), GARAGE, [], missing={"luna"})[0].kind == "missing"
 
 
 def test_missing_mode_high_also_tells_everyone_else():
@@ -480,6 +497,8 @@ def test_builtins():
     (a,) = plan(verdict("Nothing", "low"), GARAGE)
     assert (a.title, a.kind) == ("Unsure motion — Garage", "motion")
     assert plan(verdict("Nothing", "medium"), YARD) == []
+    # Unsure motion is never sure: how sure doesn't hold it back.
+    assert plan(verdict("Nothing", "low"), GARAGE, [spec("motion", sure="high")])
 
 
 def test_test_prefix():
@@ -488,10 +507,8 @@ def test_test_prefix():
 
 
 def test_pest_alert_says_pest_and_mentions_lights_only_when_they_ran():
-    built = {**BUILT, logic.BUILTIN_PEST: logic.AlertRule(logic.BUILTIN_PEST, repeat_every=True)}
-
     def pest(**kw):
-        return logic.plan_alerts(verdict("Skunk"), PORCH, ALERTS, built, (), "9:05 PM", pests={"skunk"}, **kw)
+        return plan(verdict("Skunk"), PORCH, [spec("pest", every=True)], pests={"skunk"}, **kw)
 
     (a,) = pest()
     assert a.title == "Pest: Skunk — Patio" and "Lights" not in a.message

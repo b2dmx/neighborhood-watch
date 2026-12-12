@@ -20,7 +20,7 @@ from custom_components.neighborhood_watch.engine import WatchEngine
 from .test_ha_config_flow import _entry, _options, _two_cameras, ready  # noqa: F401 - ready is a fixture
 
 NOON = datetime(2026, 10, 14, 19, 0, tzinfo=dt_util.UTC)  # 12:00 in US/Pacific
-CAMERA_FORM = {"timing": {}, "critical_alerts": {}, "deterrent": {}, "remove": False}
+CAMERA_FORM = {"timing": {}, "deterrent": {}, "remove": False}
 
 
 def _section_keys(result, name: str) -> list[str]:
@@ -44,7 +44,7 @@ async def test_editing_a_priority_animal_without_second_opinion_saves(hass: Home
     luna = next(iter(entry.subentries.values()))
     form = {"name": "Luna", "species": "cat", "description": "Calico.", "looks": {}, "last_seen": {}}
     result = await entry.start_subentry_reconfigure_flow(hass, luna.subentry_id)
-    assert _section_keys(result, "rules")[:2] == ["alert_at", "critical_at"]  # where it alerts comes first
+    assert _section_keys(result, "rules")[0] == "priority"  # where it alerts: the Alerts tab
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {**form, "rules": {"priority": True, "pattern": "blotchy", "base": "white"}}
     )

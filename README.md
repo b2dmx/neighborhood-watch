@@ -46,7 +46,7 @@ Watch hours and pests start with sensible defaults. Change them any time under *
 
 Add the **Neighborhood Watch** card to a dashboard. It installs itself.
 
-A **Neighborhood Watch** page also appears in the sidebar (admins only): **Review** for the sightings waiting for an answer, then a tab per topic (Cameras, Animals, People, Alerts, AI, Detector) with every setting.
+A **Neighborhood Watch** page also appears in the sidebar (admins only): **Review** for the sightings waiting for an answer, then a tab per topic (Cameras, Animals, Alerts, AI, Detector) with every setting. **Alerts** is where you say what to be told about: pick a person, then **Create alert** (what, where, how).
 
 ## Check it works
 
@@ -72,6 +72,6 @@ The code is [MIT](LICENSE). The Neighborhood Watch logo and icons (`brand-source
 
 <p align="center">
   <a href="LICENSE">MIT</a> · <a href="https://ko-fi.com/goobis2dmx">Support on Ko-fi</a><br><br>
-  Neighborhood Watch v0.42.1 by Goobis<br>
+  Neighborhood Watch v0.43.0 by Goobis<br>
   AI was used to help develop this application
 </p>

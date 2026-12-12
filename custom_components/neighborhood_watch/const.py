@@ -91,17 +91,22 @@ LOCAL_INFO_SECONDS = 600  # how long what the detector can name is remembered
 # photo waits in To review. Your answer is a real empty scene to learn from, or a missed animal.
 DISAGREE_MIN = 0.3
 
-# --- alert rules (animal, wildlife and built-in) ---
+# --- alerts ---
+# The alert list (alertlist.py): what x where x how, one row each. Who has switched an
+# alert off for themselves is kept with the switches, not here.
+CONF_ALERT_LIST = "alert_list"
+# Before 0.43: each animal's and catch-all's "alert at" / "critical at" cameras, read once
+# to make the alert list.
 CONF_ALERT_AT = "alert_at"  # camera slugs; "*" = every camera; empty = never
 CONF_CRITICAL_AT = "critical_at"
-# The three catch-alls live in the options: "<key>_alert_at" / "<key>_critical_at".
 BUILTIN_KEYS: dict[str, str] = {
     BUILTIN_PEST: "pest",
     BUILTIN_OTHER: "other",
     BUILTIN_UNKNOWN: "unknown",
     BUILTIN_MOTION: "motion",
 }
-CONF_PESTS = "pests"  # wildlife kinds that are pests: alert every time, scared off
+CONF_PESTS = "pests"  # wildlife kinds that are pests: scared off, and named as pests
+# Where the catch-alls alerted before the alert list, when nothing was saved for them.
 BUILTIN_DEFAULTS: dict[str, tuple[list[str], list[str]]] = {
     "pest": ([EVERY], []),
     "unknown": ([EVERY], []),
@@ -148,8 +153,6 @@ DEFAULT_OPTIONS: dict = {
     CONF_DETECTOR_MODE: DETECTOR_SHADOW,
     CONF_DETECTOR_MIN: 0.2,
     CONF_LOCAL_NAMING: LOCAL_FIRST,
-    **{f"{k}_{CONF_ALERT_AT}": a for k, (a, _) in BUILTIN_DEFAULTS.items()},
-    **{f"{k}_{CONF_CRITICAL_AT}": c for k, (_, c) in BUILTIN_DEFAULTS.items()},
 }
 
 # --- camera subentry ---

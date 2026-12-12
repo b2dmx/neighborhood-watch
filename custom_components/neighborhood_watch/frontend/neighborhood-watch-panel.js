@@ -13,6 +13,8 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(
 const {
   DAYS, cap, hourName, devName, stageText, progress, historyRows, PROMOTION_RULE, HISTORY_HEAD,
 } = await import(new URL("./neighborhood-watch-detector.js" + new URL(import.meta.url).search, import.meta.url).href);
+// The Alerts tab: the alert list and each person's settings.
+const { AlertsView } = await import(new URL("./neighborhood-watch-alerts.js" + new URL(import.meta.url).search, import.meta.url).href);
 const MENU = "M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z";
 const BACK = "M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z";
 const CHEVRON = "M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z";
@@ -20,18 +22,9 @@ const NEW = "add_new"; // the options flow's "+ Add ..." choice
 const NO_DATASET =
   "The vision service can't see your saved photos. In its compose file, mount the folder from Detector → Saved photos at /dataset.";
 const SAVES = " Saves straight away.";
-// The switches the page shows as toggles (switch.py), and what each does.
-const CRITICAL_HINT = {
-  animals: "Rings through silent mode at the cameras set below." + SAVES,
-  cameras: "Everything seen here rings through silent mode, except what's listed below." + SAVES,
-  people: "Off: their critical alerts arrive as normal ones." + SAVES,
-};
-const ALERTS_HINT = "Off: no alerts for this animal; it's still tracked." + SAVES;
+// The switch the page shows as a toggle (switch.py), and what it does.
 const MISSING_HINT =
   "Lost pet? Every possible sighting, at any camera and any hour, rings at full volume for people with Gets missing-mode alerts." + SAVES;
-const CATCH_ALL_HINT =
-  "When on, these ring through silent mode at the cameras picked under Critical alerts at in Pests and Other animals and motion below. They're the same switches as on the Neighborhood Watch device." + SAVES;
-const CATCH_ALLS = [["pest", "Pests"], ["unknown", "Unknown animals"], ["other", "Other wildlife"], ["motion", "Unsure motion"]];
 const SCHEDULE_HINT =
   "Saved on the vision service itself, not in Home Assistant. The detector's address, mode and threshold are in Local detector above. Times are the NAS's local time." + SAVES;
 const DETECT_HINT = "GPU uses the Intel GPU when it can, and the CPU if it can't (in Trains with too). The detector restarts on it.";
@@ -54,7 +47,6 @@ const TABS = [
   { id: "review", label: "Review" },
   { id: "cameras", label: "Cameras" },
   { id: "animals", label: "Animals" },
-  { id: "people", label: "People" },
   { id: "alerts", label: "Alerts" },
   { id: "ai", label: "AI" },
   { id: "detector", label: "Detector" },
@@ -65,16 +57,15 @@ const INTRO = {
   cameras:
     "Each camera is checked by the AI when its motion sensor fires (or on a timer). Open one to change what starts a check, how often, and what it does when a pest shows up. Below the list: the hours the cameras are watched.",
   animals:
-    "Your own animals first: how to recognise each one and where it alerts. Below them: pests, and every other animal (wildlife, unknown cats and dogs, unsure motion). Those are recognised without adding them.",
-  people: "Who gets alerts, on which phone, and when to keep quiet.",
-  alerts: "Alerts on or off, how sure the AI has to be, and pictures in alerts. Who gets them is under People; where each animal alerts is under Animals.",
+    "Your own animals: how to recognise each one. Below them: which kinds are pests. Every other animal (wildlife, unknown cats and dogs) is recognised without adding it. What alerts, and where, is under Alerts.",
+  alerts: "Pick a person with the circle. Settings is their phone and quiet times; Alerts is what they hear about. Below: what applies to every alert.",
   ai: "Which AI models look at the photos, and what they're told.",
   detector:
     "An optional local detector that checks every frame before the AI does and learns from your answers every week.",
 };
 const FORMS = {
   cameras: [["schedule"]],
-  animals: [["alerts_menu", "pests"], ["alerts_menu", "catch_alls"]],
+  animals: [["alerts_menu", "pests"]],
   alerts: [["alerts_menu", "alerts"], ["alerts_menu", "notifications"]],
   ai: [["ai_menu", "models"], ["ai_menu", "identification"]],
   detector: [["ai_menu", "detector"], ["ai_menu", "training"]],  // the vision status goes below them
@@ -518,7 +509,9 @@ class NeighborhoodWatchPanel extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this._tab = TABS.some((t) => `#${t.id}` === location.hash) ? location.hash.slice(1) : "review";
+    // #people: the People tab is now part of Alerts.
+    const asked = location.hash === "#people" ? "alerts" : location.hash.slice(1);
+    this._tab = TABS.some((t) => t.id === asked) ? asked : "review";
     this._forms = [];
     this._toggles = []; // switch toggles on the page, kept in step with their switches
     this._chips = []; // the animals list's "Missing" chips, the same
@@ -601,7 +594,7 @@ class NeighborhoodWatchPanel extends HTMLElement {
 
   // Unsaved changes in a form here: ask before they're thrown away.
   _leaveOk() {
-    return !this._forms.some((f) => f.dirty) || confirm(LEAVE);
+    return !(this._forms.some((f) => f.dirty) || this._alerts?.dirty) || confirm(LEAVE);
   }
 
   async _start() {
@@ -730,6 +723,8 @@ class NeighborhoodWatchPanel extends HTMLElement {
     this._toggles = [];
     this._chips = [];
     this._visionBox = null;
+    this._alerts?.close();
+    this._alerts = null;
     const main = this._main();
     main.innerHTML = "";
     if (!this._roster?.loaded) {
@@ -747,8 +742,17 @@ class NeighborhoodWatchPanel extends HTMLElement {
     this._intro(main);
     if (this._tab === "review") return this._showReview(main);
     if (this._tab === "animals") this._secondOpinionNotice(main);
-    if (this._tab === "cameras" || this._tab === "people" || this._tab === "animals") this._showList(main);
-    if (this._tab === "animals") this._catchAllToggles(main);
+    if (this._tab === "cameras" || this._tab === "animals") this._showList(main);
+    if (this._tab === "alerts") {
+      const box = document.createElement("div");
+      main.append(box);
+      this._alerts = new AlertsView(this, box);
+      this._alerts.load();
+      const h = document.createElement("h3");
+      h.textContent = "For every alert";
+      h.style.margin = "8px 4px 12px";
+      main.append(h);
+    }
     for (const path of FORMS[this._tab] || []) this._addForm(main, { path });
     if (this._tab === "detector") {
       // Below the Local detector and Saved photos forms.
@@ -853,18 +857,6 @@ class NeighborhoodWatchPanel extends HTMLElement {
     for (const { el, entityId } of this._chips || []) el.hidden = this._hass?.states[entityId]?.state !== "on";
   }
 
-  // The hub's critical switches, above the Pests and Other animals forms they go with.
-  _catchAllToggles(main) {
-    const ids = this._roster.catch_all_critical || {};
-    const card = document.createElement("section");
-    card.className = "card";
-    card.innerHTML = `<h3>Critical alerts</h3>
-      <div class="desc">${esc(CATCH_ALL_HINT)}</div><div class="grid"></div>`;
-    const grid = card.querySelector(".grid");
-    for (const [key, label] of CATCH_ALLS) if (ids[key]) grid.append(this._toggle(ids[key], label));
-    if (grid.children.length) main.append(card);
-  }
-
   _secondOpinionNotice(main) {
     const animals = this._roster.animals || [];
     if (this._roster.second_opinion || !animals.some((a) => a.needs_second_opinion)) return;
@@ -957,10 +949,12 @@ class NeighborhoodWatchPanel extends HTMLElement {
     const main = this._main();
     main.innerHTML = "";
     this._editing = { kind, item };
+    this._alerts?.close();
+    this._alerts = null;
     this._chips = [];
     const back = document.createElement("div");
     back.className = "back";
-    back.innerHTML = `<button><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${BACK}"/></svg>All ${kind}</button>`;
+    back.innerHTML = `<button><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${BACK}"/></svg>${kind === "people" ? "Alerts" : `All ${kind}`}</button>`;
     back.querySelector("button").addEventListener("click", () => {
       if (this._leaveOk()) this._backToList(item?.id);
     });
@@ -971,12 +965,8 @@ class NeighborhoodWatchPanel extends HTMLElement {
     h.tabIndex = -1;
     main.append(h);
     this._toggles = [];
-    // The item's switches, as on its device page (they save straight away).
-    const rows = {
-      animals: [[item?.alerts, "Alerts", ALERTS_HINT], [item?.missing, "Missing mode", MISSING_HINT], [item?.critical, "Critical alerts", CRITICAL_HINT.animals]],
-      cameras: [[item?.critical, "Critical alerts", CRITICAL_HINT.cameras]],
-      people: [[item?.critical, "Gets critical alerts", CRITICAL_HINT.people]],
-    }[kind].filter(([id]) => id);
+    // An animal's Missing mode switch, as on its device page (it saves straight away).
+    const rows = (kind === "animals" ? [[item?.missing, "Missing mode", MISSING_HINT]] : []).filter(([id]) => id);
     if (rows.length) {
       const card = document.createElement("section");
       card.className = "card";

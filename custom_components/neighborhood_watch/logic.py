@@ -673,12 +673,12 @@ def clock(t: datetime) -> str:
 
 # --- alerts ---------------------------------------------------------------------
 #
-# Every alert is "what" x "where". Each animal, each wildlife kind and three built-ins
-# (unknown animals, other wildlife, unsure motion) has the same rule:
-#   alert at [cameras] from [confidence], critical at [cameras] (when its switch is on),
-#   repeat every time or once per visit.
-# A camera's critical switch makes anything there ring, except the animals it allows.
-# Critical overrides "don't alert". Missing mode overrides everything.
+# An alert is "what" x "where" x "how": which animals (by name, or a group such as any
+# cat, any pet, any wildlife, pests, unknown animals, unsure motion, anything at all), at
+# which cameras, from how sure, ringing through silent mode or not, every time or once per
+# visit. Several alerts can cover one sighting: one notification goes out and the strongest
+# setting wins (ringing over normal, every time over once per visit).
+# Missing mode overrides everything.
 
 NORMAL = "normal"
 CRITICAL = "critical"
@@ -709,18 +709,58 @@ def covers(where: frozenset[str] | str, slug: str) -> bool:
     return where == EVERY or slug in where
 
 
+# What an alert can be about, besides a wildlife kind's lower-case name.
+ANIMAL_PREFIX = "animal:"  # "animal:<slug>": one of yours (its slug survives a rename)
+ANYTHING = "*"
+ANY_PET = "pets"  # every animal of yours
+ANY_WILDLIFE = "wildlife"  # every animal that isn't (pests included)
+SPECIES_PREFIX = "species:"  # "species:cat": every animal of yours of that kind
+TOKEN_PEST = "pest"
+TOKEN_UNKNOWN = "unknown"
+TOKEN_OTHER = "other"
+TOKEN_MOTION = "motion"
+BUILTIN_TOKENS = {
+    TOKEN_PEST: BUILTIN_PEST,
+    TOKEN_UNKNOWN: BUILTIN_UNKNOWN,
+    TOKEN_OTHER: BUILTIN_OTHER,
+    TOKEN_MOTION: BUILTIN_MOTION,
+}
+
+
 @dataclass(frozen=True)
-class AlertRule:
-    """When and how loudly one animal (or a built-in) alerts."""
+class Named:
+    """One of your animals, as the alerts see it."""
 
     name: str
-    alert_at: frozenset[str] | str = EVERY
-    min_confidence: str = MEDIUM
-    critical_at: frozenset[str] | str = EVERY
-    alerts_on: bool = True  # its "Alerts" switch
-    critical_on: bool = False  # its "Critical alerts" switch
-    repeat_every: bool = False  # False: once per visit, then quiet updates
     priority: bool = False  # tentative wording ("Possible ..."), never "detected"
+    species: str = ""
+    slug: str = ""
+
+    @property
+    def token(self) -> str:
+        return f"{ANIMAL_PREFIX}{self.slug or slugish(self.name)}"
+
+
+@dataclass(frozen=True)
+class AlertSpec:
+    """One alert: what, where and how."""
+
+    id: str
+    what: frozenset[str]
+    where: frozenset[str] | str = EVERY
+    ring: bool = False  # through silent mode
+    sure: str = MEDIUM  # from how sure
+    every: bool = False  # False: once per visit, then quiet updates
+    exceptions: frozenset[str] = frozenset()  # lower-case names it never covers
+
+
+@dataclass(frozen=True)
+class Subject:
+    """What a sighting is, for the alerts: the animal or the built-in it falls under."""
+
+    name: str
+    tokens: frozenset[str]
+    priority: bool = False
 
     @property
     def key(self) -> str:
@@ -731,8 +771,6 @@ class AlertRule:
 class CameraRule:
     slug: str
     name: str
-    critical: bool = False  # its "Critical alerts" switch: anything here rings ...
-    allowed: frozenset[str] = frozenset()  # ... except these (lower-case names)
 
 
 @dataclass(frozen=True)
@@ -744,37 +782,54 @@ class Alert:
     urgency: str
     audience: str = AUDIENCE_ALL
     volume: float | None = None  # critical volume override (missing mode: full)
-    subject: str = ""  # the rule's name, for per-person mutes and repeat tracking
+    subject: str = ""  # the subject's name, for per-person mutes and repeat tracking
     quiet: bool = False  # an update to an alert already sent: no sound
 
 
-def subject_of(
-    v: Verdict,
-    rules: Mapping[str, AlertRule],
-    builtins: Mapping[str, AlertRule],
-    pests: Iterable[str] = (),
-) -> AlertRule | None:
-    """Which rule a verdict falls under; None for things that never alert (a confident
-    "nothing", bugs, leaves, shadows). `pests` = lower-case kinds on the pest list."""
+def subject_of(v: Verdict, animals: Mapping[str, Named], pests: Iterable[str] = ()) -> Subject | None:
+    """What a verdict is; None for things that never alert (a confident "nothing", bugs,
+    leaves, shadows). `animals` by lower-case name; `pests` = lower-case kinds on the pest list."""
     key = v.animal.lower()
-    if key in rules:
-        return rules[key]
+    if key in animals:
+        a = animals[key]
+        tokens = {a.token, ANY_PET, ANYTHING}
+        if a.species:
+            tokens.add(f"{SPECIES_PREFIX}{a.species.lower()}")
+        return Subject(a.name, frozenset(tokens), a.priority)
     if key in pests:
-        return builtins.get(BUILTIN_PEST)
+        return Subject(BUILTIN_PEST, frozenset({key, TOKEN_PEST, ANY_WILDLIFE, ANYTHING}))
     if is_unknown(v.animal):
-        return builtins.get(BUILTIN_UNKNOWN)
+        return Subject(BUILTIN_UNKNOWN, frozenset({TOKEN_UNKNOWN, ANYTHING}))
     if v.animal in (NOTHING, NO_ANSWER):
-        return builtins.get(BUILTIN_MOTION) if v.confidence != HIGH else None
+        if v.confidence == HIGH:
+            return None
+        return Subject(BUILTIN_MOTION, frozenset({TOKEN_MOTION, ANYTHING}))
     if key in NOT_VISITORS:
         return None
-    return builtins.get(BUILTIN_OTHER)
+    return Subject(BUILTIN_OTHER, frozenset({key, TOKEN_OTHER, ANY_WILDLIFE, ANYTHING}))
+
+
+def matching(
+    specs: Iterable[AlertSpec], subject: Subject, v: Verdict, slug: str
+) -> list[AlertSpec]:
+    """The alerts that cover this sighting at this camera."""
+    names = {subject.key, v.animal.lower()}
+    is_motion = subject.name == BUILTIN_MOTION
+    return [
+        s
+        for s in specs
+        if s.what & subject.tokens
+        and covers(s.where, slug)
+        and not (s.exceptions & names)
+        and (is_motion or _ORDER[_level(v.confidence)] >= _ORDER[_level(s.sure)])
+    ]
 
 
 def plan_alerts(
     v: Verdict,
     camera: CameraRule,
-    rules: Mapping[str, AlertRule],
-    builtins: Mapping[str, AlertRule],
+    animals: Mapping[str, Named],
+    specs: Iterable[AlertSpec],
     missing: Iterable[str],
     when: str,
     test: bool = False,
@@ -782,7 +837,7 @@ def plan_alerts(
     pests: Iterable[str] = (),
     deterred: bool = False,
 ) -> list[Alert]:
-    """Who hears about a sighting and how loudly.
+    """What one person hears about a sighting and how loudly. `specs` = the alerts they get.
 
     `missing` = lower-case names of animals in missing mode. `repeat` = this subject
     already alerted at this camera within its repeat window. `deterred` = the camera's
@@ -800,7 +855,7 @@ def plan_alerts(
 
     # Missing mode: ANY possible sighting, either model, any confidence, any camera.
     missing_name = next(
-        (rules[n].name for n in v.named if n in missing and n in rules), ""
+        (animals[n].name for n in v.named if n in missing and n in animals), ""
     )
     if missing_name:
         title, message = f"{prefix}Missing: possible {missing_name} — {where}", line
@@ -811,26 +866,22 @@ def plan_alerts(
             )
         )
 
-    rule = subject_of(v, rules, builtins, frozenset(pests))
-    if rule is None:
+    subject = subject_of(v, animals, frozenset(pests))
+    if subject is None:
         return alerts
-    is_motion = rule.name == BUILTIN_MOTION
-    confident = is_motion or _ORDER[_level(conf)] >= _ORDER[_level(rule.min_confidence)]
-    wanted = rule.alerts_on and covers(rule.alert_at, camera.slug) and confident
-    critical = (rule.critical_on and covers(rule.critical_at, camera.slug)) or (
-        camera.critical and rule.key not in camera.allowed and v.animal.lower() not in camera.allowed
-    )
-    if not (wanted or critical):
+    matched = matching(specs, subject, v, camera.slug)
+    if not matched:
         return alerts
+    is_motion = subject.name == BUILTIN_MOTION
 
     if is_motion:
         title = f"{prefix}Unsure motion — {where}"
         message = f"{when} · Couldn't tell what"
-    elif rule.priority:
+    elif subject.priority:
         title, message = tentative(v.animal)
     else:
         message = line
-        if rule.name == BUILTIN_PEST:
+        if subject.name == BUILTIN_PEST:
             title = f"{prefix}Pest: {'' if conf == HIGH else 'possible '}{v.animal} — {where}"
             message += " · Lights on" if deterred else ""
         else:
@@ -840,15 +891,15 @@ def plan_alerts(
     audience = AUDIENCE_NOT_MISSING if missing_name and missing_name == v.animal else AUDIENCE_ALL
     alerts.append(
         Alert(
-            "priority" if rule.priority else ("motion" if is_motion else "animal"),
+            "priority" if subject.priority else ("motion" if is_motion else "animal"),
             title,
             message,
-            f"{camera.slug}_{slugish(rule.name)}",
-            CRITICAL if critical else NORMAL,
+            f"{camera.slug}_{slugish(subject.name)}",
+            CRITICAL if any(s.ring for s in matched) else NORMAL,
             audience,
             None,
-            rule.name,
-            quiet=repeat and not rule.repeat_every,
+            subject.name,
+            quiet=repeat and not any(s.every for s in matched),
         )
     )
     return alerts

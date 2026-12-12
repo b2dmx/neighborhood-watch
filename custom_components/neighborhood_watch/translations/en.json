@@ -98,23 +98,19 @@
             }
           },
           "rules": {
-            "name": "Alerts and strictness",
-            "description": "How carefully it is checked, and where it alerts.",
+            "name": "Priority and strictness",
+            "description": "How carefully it is checked. Where it alerts is on the Alerts tab of the Neighborhood Watch sidebar page.",
             "data": {
               "priority": "Priority animal",
               "pattern": "Coat pattern",
               "base": "Main tone at night (infrared)",
-              "always_strict": "Always strict",
-              "alert_at": "Alert at",
-              "critical_at": "Critical alerts at"
+              "always_strict": "Always strict"
             },
             "data_description": {
               "priority": "The animal you'd hate to miss, e.g. a pet that goes outside. It always gets a second look, it's only confirmed when both AI models agree and see its coat, and it gets a Confirmed on camera sensor. Needs a Second opinion model (Configure → AI and detector → AI models); without one it is never confirmed.",
               "pattern": "Priority animals only. Both AI models must report this pattern before it's confirmed. Leave Don't check if unsure: a wrong pick means it is never confirmed.",
               "base": "Priority animals only. The tone covering more than half the body; small white paws, a chest or a bib don't make it White. Infrared shows tones, not colours (a ginger cat often looks grey). Leave Don't check if unsure.",
-              "always_strict": "For an animal that's easy to mix up with another (e.g. a neighbour's look-alike): it only counts when both AI models are sure it's this one. Animals not seen for a while, and new ones until they're first confirmed, get this automatically. Ignored for a priority animal, which is already checked more strictly. Needs a Second opinion model (Configure → AI and detector → AI models); without one it is never confirmed.",
-              "alert_at": "Cameras where it alerts phones. Empty: no alerts (it's still tracked).",
-              "critical_at": "Critical alerts ring through silent mode. Only while this animal's Critical alerts switch (at the top of its page on the Neighborhood Watch sidebar page, or on its device; it starts off) is on. Empty: every camera in Alert at. Picking a camera here also alerts there. iPhone: allow Critical Alerts for the Home Assistant app in iOS Settings → Notifications."
+              "always_strict": "For an animal that's easy to mix up with another (e.g. a neighbour's look-alike): it only counts when both AI models are sure it's this one. Animals not seen for a while, and new ones until they're first confirmed, get this automatically. Ignored for a priority animal, which is already checked more strictly. Needs a Second opinion model (Configure → AI and detector → AI models); without one it is never confirmed."
             }
           },
           "last_seen": {
@@ -133,7 +129,7 @@
       },
       "people": {
         "title": "Who gets alerts",
-        "description": "These phones get Neighborhood Watch alerts, including missing-mode alerts (when you mark a lost pet as missing, every possible sighting rings). Each person's mutes, quiet zones and hours, and critical sound can be changed later under Configure → Alerts and people → People.",
+        "description": "These phones get Neighborhood Watch alerts, including missing-mode alerts (when you mark a lost pet as missing, every possible sighting rings). What each person is alerted about, their quiet places and hours, and their ring sound are on the Alerts tab of the Neighborhood Watch sidebar page.",
         "data": {
           "phones": "Phones"
         },
@@ -170,7 +166,7 @@
           "alerts_menu": "Alerts and people",
           "ai_menu": "AI and detector"
         },
-        "description": "Animals are on the integration page: Add animal adds one, and each animal's ⋮ menu has Edit animal. Each animal's switches (Alerts, Critical alerts, Missing mode) are on its device page and on the Neighborhood Watch sidebar page."
+        "description": "Animals are on the integration page: Add animal adds one, and each animal's ⋮ menu has Edit animal. What alerts, where and for whom is on the Alerts tab of the Neighborhood Watch sidebar page."
       },
       "models": {
         "title": "AI models",
@@ -259,20 +255,18 @@
       },
       "alerts": {
         "title": "Alerts",
-        "description": "Where alerts go is set on each animal, and for everything else under Pests and Other animals and motion. Who gets them, and their quiet times, is set under People.",
+        "description": "These apply to every alert. What alerts, where, how sure and for whom is on the Alerts tab of the Neighborhood Watch sidebar page.",
         "data": {
           "alerts": "Send alerts",
           "correction_buttons": "Right / Not sure / Other buttons on alerts",
           "review_page": "Page that opens when you tap an alert",
-          "min_confidence": "Lowest confidence that alerts",
           "early_alert": "Early \"Likely\" alert"
         },
         "data_description": {
           "alerts": "Turn off if your own automations send the alerts (they can use the sighting event).",
           "correction_buttons": "Tap to confirm or correct a sighting. Corrections fix tracking and are saved with the photo.",
           "review_page": "e.g. /neighborhood-watch#review (the sidebar page, admins only) or a dashboard with the card, e.g. /lovelace/pets#review. Empty = the app opens as usual.",
-          "early_alert": "With a local detector that names animals: its guess is sent at once as \"Likely ...\", and the AI's answer replaces it (or clears it). Never critical; phones with the Home Assistant app only.",
-          "min_confidence": "Medium is a good start. Less sure answers don't alert; they wait in To review. Critical alerts, unsure motion and missing mode ignore this."
+          "early_alert": "With a local detector that names animals: its guess is sent at once as \"Likely ...\", and the AI's answer replaces it (or clears it). Never critical; phones with the Home Assistant app only."
         }
       },
       "training": {
@@ -324,48 +318,6 @@
           }
         }
       },
-      "catch_alls": {
-        "title": "Other animals and motion",
-        "description": "Every animal is recognised and tracked without adding it. Here you set where the rest alert. Each group's critical alerts switch is on the sidebar page's Animals tab, or on the Neighborhood Watch device.",
-        "sections": {
-          "unknown": {
-            "name": "Unknown animals",
-            "description": "A cat or dog that isn't one of yours.",
-            "data": {
-              "unknown_alert_at": "Alert at",
-              "unknown_critical_at": "Critical alerts at"
-            },
-            "data_description": {
-              "unknown_alert_at": "All cameras includes cameras added later. To leave one out, remove All cameras and pick the others. Empty: never.",
-              "unknown_critical_at": "Critical alerts ring through silent mode. Only while the Unknown animals critical alerts switch (on the sidebar page's Animals tab, or on the Neighborhood Watch device; it starts off) is on. Empty: every camera in Alert at. Picking a camera here also alerts there."
-            }
-          },
-          "other": {
-            "name": "Other wildlife",
-            "description": "Any wild animal that isn't a pest. Birds, chickens, chipmunks, deer, groundhogs and squirrels never alert; they're still tracked.",
-            "data": {
-              "other_alert_at": "Alert at",
-              "other_critical_at": "Critical alerts at"
-            },
-            "data_description": {
-              "other_alert_at": "All cameras includes cameras added later. To leave one out, remove All cameras and pick the others. Empty: never.",
-              "other_critical_at": "Critical alerts ring through silent mode. Only while the Other wildlife critical alerts switch (on the sidebar page's Animals tab, or on the Neighborhood Watch device; it starts off) is on. Empty: every camera in Alert at. Picking a camera here also alerts there."
-            }
-          },
-          "motion": {
-            "name": "Unsure motion",
-            "description": "The AI saw movement but couldn't say what.",
-            "data": {
-              "motion_alert_at": "Alert at",
-              "motion_critical_at": "Critical alerts at"
-            },
-            "data_description": {
-              "motion_alert_at": "All cameras includes cameras added later. To leave one out, remove All cameras and pick the others. Empty: never.",
-              "motion_critical_at": "Critical alerts ring through silent mode. Only while the Unsure motion critical alerts switch (on the sidebar page's Animals tab, or on the Neighborhood Watch device; it starts off) is on. Empty: every camera in Alert at. Picking a camera here also alerts there."
-            }
-          }
-        }
-      },
       "camera": {
         "title": "Camera: {camera}",
         "description": "Settings for {camera}. Motion and animal sensors start a check; person and vehicle sensors skip it. A new camera's sensors are suggested from its device, so check them.{sensors}",
@@ -403,16 +355,6 @@
               "check_every": "For a camera with no motion sensor: check it on a timer, during watch hours only. 0 = only when a sensor turns on. Every check uses AI quota. The Cooldown still applies."
             }
           },
-          "critical_alerts": {
-            "name": "Critical alerts",
-            "description": "What rings through silent mode here.",
-            "data": {
-              "critical_except": "Never ring through silent mode here for"
-            },
-            "data_description": {
-              "critical_except": "While this camera's Critical alerts for anything here switch is on (on the camera's device, or at the top of its page in the sidebar; it starts off), everything seen here rings through silent mode, even unsure motion and animals whose alerts are off. List what should never ring here, e.g. a pet that sleeps in the garage. People's mutes still apply."
-            }
-          },
           "deterrent": {
             "name": "Scaring pests off",
             "description": "Lights and a sound for when a pest is seen here.",
@@ -445,7 +387,7 @@
         "sections": {
           "critical_alerts": {
             "name": "Missing mode and critical sound",
-            "description": "Missing-mode alerts, and how critical alerts sound. To make all of this person's alerts normal ones, turn off their '… gets critical alerts' switch (on their phone's device, or at the top of their page in the sidebar).",
+            "description": "Missing-mode alerts, and how ringing alerts sound. To make all of this person's alerts normal ones, turn off their 'alerts can ring through silent mode' switch (on their phone's device, or under Settings on the sidebar page's Alerts tab).",
             "data": {
               "missing_alerts": "Gets missing-mode alerts",
               "critical_sound": "Critical sound (iPhone)",
@@ -511,16 +453,12 @@
       },
       "pests": {
         "title": "Pests",
-        "description": "Pests are animals you want gone, like a raccoon at the bins. By default they alert at every camera, every time they come back, and set off a camera's lights and sound (Cameras → Scaring pests off). Any animal not listed is other wildlife. These settings apply to all pests together. The Pests critical alerts switch is on the sidebar page's Animals tab, or on the Neighborhood Watch device.",
+        "description": "Pests are animals you want gone, like a raccoon at the bins. They set off a camera's lights and sound (Cameras → Scaring pests off), and their alerts say Pest. Any animal not listed is other wildlife. Where pests alert is on the Alerts tab of the Neighborhood Watch sidebar page.",
         "data": {
-          "pests": "Pests",
-          "pest_alert_at": "Alert at",
-          "pest_critical_at": "Critical alerts at"
+          "pests": "Pests"
         },
         "data_description": {
-          "pests": "Pick from the list or type any animal.",
-          "pest_alert_at": "All cameras includes cameras added later. To leave one out, remove All cameras and pick the others. Empty: never.",
-          "pest_critical_at": "Critical alerts ring through silent mode. Only while the Pests critical alerts switch (on the sidebar page's Animals tab, or on the Neighborhood Watch device; it starts off) is on. Empty: every camera in Alert at. Picking a camera here also alerts there."
+          "pests": "Pick from the list or type any animal."
         }
       },
       "alerts_menu": {
@@ -529,7 +467,6 @@
           "people": "People: who gets alerts",
           "alerts": "How alerts behave",
           "pests": "Pests",
-          "catch_alls": "Other animals and motion",
           "notifications": "Pictures away from home"
         }
       },
@@ -595,23 +532,19 @@
               }
             },
             "rules": {
-              "name": "Alerts and strictness",
-              "description": "How carefully it is checked, and where it alerts.",
+              "name": "Priority and strictness",
+              "description": "How carefully it is checked. Where it alerts is on the Alerts tab of the Neighborhood Watch sidebar page.",
               "data": {
                 "priority": "Priority animal",
                 "pattern": "Coat pattern",
                 "base": "Main tone at night (infrared)",
-                "always_strict": "Always strict",
-                "alert_at": "Alert at",
-                "critical_at": "Critical alerts at"
+                "always_strict": "Always strict"
               },
               "data_description": {
                 "priority": "The animal you'd hate to miss, e.g. a pet that goes outside. It always gets a second look, it's only confirmed when both AI models agree and see its coat, and it gets a Confirmed on camera sensor. Needs a Second opinion model (Configure → AI and detector → AI models); without one it is never confirmed.",
                 "pattern": "Priority animals only. Both AI models must report this pattern before it's confirmed. Leave Don't check if unsure: a wrong pick means it is never confirmed.",
                 "base": "Priority animals only. The tone covering more than half the body; small white paws, a chest or a bib don't make it White. Infrared shows tones, not colours (a ginger cat often looks grey). Leave Don't check if unsure.",
-                "always_strict": "For an animal that's easy to mix up with another (e.g. a neighbour's look-alike): it only counts when both AI models are sure it's this one. Animals not seen for a while, and new ones until they're first confirmed, get this automatically. Ignored for a priority animal, which is already checked more strictly. Needs a Second opinion model (Configure → AI and detector → AI models); without one it is never confirmed.",
-                "alert_at": "Cameras where it alerts phones. Empty: no alerts (it's still tracked).",
-                "critical_at": "Critical alerts ring through silent mode. Only while this animal's Critical alerts switch (at the top of its page on the Neighborhood Watch sidebar page, or on its device; it starts off) is on. Empty: every camera in Alert at. Picking a camera here also alerts there. iPhone: allow Critical Alerts for the Home Assistant app in iOS Settings → Notifications."
+                "always_strict": "For an animal that's easy to mix up with another (e.g. a neighbour's look-alike): it only counts when both AI models are sure it's this one. Animals not seen for a while, and new ones until they're first confirmed, get this automatically. Ignored for a priority animal, which is already checked more strictly. Needs a Second opinion model (Configure → AI and detector → AI models); without one it is never confirmed."
               }
             },
             "last_seen": {
@@ -659,23 +592,19 @@
               }
             },
             "rules": {
-              "name": "Alerts and strictness",
-              "description": "How carefully it is checked, and where it alerts.",
+              "name": "Priority and strictness",
+              "description": "How carefully it is checked. Where it alerts is on the Alerts tab of the Neighborhood Watch sidebar page.",
               "data": {
                 "priority": "Priority animal",
                 "pattern": "Coat pattern",
                 "base": "Main tone at night (infrared)",
-                "always_strict": "Always strict",
-                "alert_at": "Alert at",
-                "critical_at": "Critical alerts at"
+                "always_strict": "Always strict"
               },
               "data_description": {
                 "priority": "The animal you'd hate to miss, e.g. a pet that goes outside. It always gets a second look, it's only confirmed when both AI models agree and see its coat, and it gets a Confirmed on camera sensor. Needs a Second opinion model (Configure → AI and detector → AI models); without one it is never confirmed.",
                 "pattern": "Priority animals only. Both AI models must report this pattern before it's confirmed. Leave Don't check if unsure: a wrong pick means it is never confirmed.",
                 "base": "Priority animals only. The tone covering more than half the body; small white paws, a chest or a bib don't make it White. Infrared shows tones, not colours (a ginger cat often looks grey). Leave Don't check if unsure.",
-                "always_strict": "For an animal that's easy to mix up with another (e.g. a neighbour's look-alike): it only counts when both AI models are sure it's this one. Animals not seen for a while, and new ones until they're first confirmed, get this automatically. Ignored for a priority animal, which is already checked more strictly. Needs a Second opinion model (Configure → AI and detector → AI models); without one it is never confirmed.",
-                "alert_at": "Cameras where it alerts phones. Empty: no alerts (it's still tracked).",
-                "critical_at": "Critical alerts ring through silent mode. Only while this animal's Critical alerts switch (at the top of its page on the Neighborhood Watch sidebar page, or on its device; it starts off) is on. Empty: every camera in Alert at. Picking a camera here also alerts there. iPhone: allow Critical Alerts for the Home Assistant app in iOS Settings → Notifications."
+                "always_strict": "For an animal that's easy to mix up with another (e.g. a neighbour's look-alike): it only counts when both AI models are sure it's this one. Animals not seen for a while, and new ones until they're first confirmed, get this automatically. Ignored for a priority animal, which is already checked more strictly. Needs a Second opinion model (Configure → AI and detector → AI models); without one it is never confirmed."
               }
             },
             "last_seen": {
@@ -875,29 +804,8 @@
       "missing_mode": {
         "name": "Missing mode"
       },
-      "critical_alerts": {
-        "name": "Critical alerts"
-      },
-      "camera_critical": {
-        "name": "Critical alerts for anything here"
-      },
-      "alerts": {
-        "name": "Alerts"
-      },
-      "unknown_critical": {
-        "name": "Unknown animals critical alerts"
-      },
-      "other_critical": {
-        "name": "Other wildlife critical alerts"
-      },
-      "motion_critical": {
-        "name": "Unsure motion critical alerts"
-      },
       "person_critical": {
-        "name": "{person} gets critical alerts"
-      },
-      "pest_critical": {
-        "name": "Pests critical alerts"
+        "name": "{person}'s alerts can ring through silent mode"
       }
     },
     "ai_task": {

@@ -82,7 +82,7 @@ export const sectionMethods = {
   },
 
   _toggles(k) {
-    // Icon toggles for an animal's Alerts, Critical alerts and Missing mode switches.
+    // The icon toggle for an animal's Missing mode switch (its alerts are on the Alerts tab).
     // The name says what it is; aria-pressed says whether it's on.
     const t = (id, icon, offIcon, label, name, alarm) => {
       const s = id && this._state(id);
@@ -92,8 +92,6 @@ export const sectionMethods = {
           <ha-icon icon="${isOn ? icon : offIcon}"></ha-icon><span>${label}</span></button>`;
     };
     return (
-      t(k.alerts, "mdi:bell", "mdi:bell-off-outline", "Alerts", "Alerts") +
-      t(k.critical_alerts, "mdi:bell-ring", "mdi:bell-ring-outline", "Critical", "Critical alerts", true) +
       t(k.missing_mode, "mdi:map-marker-alert", "mdi:map-marker-question-outline", "Missing", "Missing mode", true)
     );
   },
@@ -261,18 +259,16 @@ export const sectionMethods = {
   },
 
   _switches(d) {
-    const chips = d.cameras
-      .filter((c) => c.keys.critical_alerts)
-      .map((c) => {
-        const s = this._state(c.keys.critical_alerts);
-        return `<button class="chip ${s?.state === "on" ? "alarm" : ""}" data-toggle="${esc(c.keys.critical_alerts)}" aria-pressed="${s?.state === "on"}">${esc(c.name)}</button>`;
+    // The alerts that ring through silent mode (made on the sidebar page's Alerts tab).
+    const chips = (d.alerts || [])
+      .map((id) => [id, this._state(id)])
+      .filter(([, s]) => s?.attributes?.rings && (s.state === "on" || s.state === "off"))
+      .sort(([, a], [, b]) => `${a.attributes.what}${a.attributes.where}`.localeCompare(`${b.attributes.what}${b.attributes.where}`))
+      .map(([id, s]) => {
+        const where = s.attributes.where === "All cameras" ? "" : ` · ${s.attributes.where}`;
+        return `<button class="chip ${s.state === "on" ? "alarm" : ""}" data-toggle="${esc(id)}" aria-pressed="${s.state === "on"}">${esc(s.attributes.what)}${esc(where)}</button>`;
       });
-    const hub = d.hub?.keys || {};
-    for (const [key, label] of [["pest_critical", "Pests"], ["other_critical", "Other wildlife"], ["unknown_critical", "Unknown animals"], ["motion_critical", "Unsure motion"]]) {
-      const s = hub[key] && this._state(hub[key]);
-      if (s) chips.push(`<button class="chip ${s.state === "on" ? "alarm" : ""}" data-toggle="${esc(hub[key])}" aria-pressed="${s.state === "on"}">${label}</button>`);
-    }
     if (!chips.length) return "";
-    return `<div class="section"><h2>Critical alerts</h2><div class="muted small">On = alerts ring even in silent mode.</div><div class="chips">${chips.join("")}</div></div>`;
+    return `<div class="section"><h2>Alerts that ring</h2><div class="muted small">On = it rings even in silent mode. Off = off for everyone.</div><div class="chips">${chips.join("")}</div></div>`;
   },
 };

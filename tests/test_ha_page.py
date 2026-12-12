@@ -63,16 +63,16 @@ async def test_a_settings_form_is_described_saved_and_checked(hass, watch):
     menu = await ask("step", flow_id=menu["flow_id"], choice="alerts_menu")
     form = await ask("step", flow_id=menu["flow_id"], choice="alerts")
     assert form["title"] and _field(form, "alerts")["kind"] == "boolean"
-    sure = _field(form, "min_confidence")
-    assert sure["kind"] == "select" and {o["value"] for o in sure["options"]} == {"low", "medium", "high"}
-    assert sure["label"] == "Lowest confidence that alerts"
+    early = _field(form, "early_alert")
+    assert early["kind"] == "select" and "off" in {o["value"] for o in early["options"]}
+    assert early["label"]
     done = await ask(
         "step", flow_id=form["flow_id"],
-        data={"alerts": False, "min_confidence": "high", "early_alert": "off", "correction_buttons": True},
+        data={"alerts": False, "early_alert": "off", "correction_buttons": True},
     )
     assert done == {"done": True, "saved": True, "message": "Saved."}
     options = watch["entry"].options
-    assert (options["alerts"], options["min_confidence"], options["early_alert"]) == (False, "high", "off")
+    assert (options["alerts"], options["early_alert"]) == (False, "off")
     # The form is gone: only forms this page opened and still holds can be sent to.
     assert (await ask("step", flow_id=form["flow_id"], data={}))["expired"] is True
 
@@ -175,7 +175,7 @@ def _as_the_page_sends(fields):
 @pytest.mark.parametrize(
     "path",
     [
-        ("schedule",), ("alerts_menu", "alerts"), ("alerts_menu", "pests"), ("alerts_menu", "catch_alls"),
+        ("schedule",), ("alerts_menu", "alerts"), ("alerts_menu", "pests"),
         ("alerts_menu", "notifications"), ("ai_menu", "models"), ("ai_menu", "detector"),
         ("ai_menu", "training"), ("ai_menu", "identification"),
         ("alerts_menu", "people", "first"), ("cameras", "first"),
@@ -212,5 +212,7 @@ async def test_saving_an_animal_unchanged_keeps_it(hass, watch):
         async_stop_bridge(hass, watch["entry"].entry_id)
         assert done.get("saved") is True, done
         after = dict(watch["entry"].subentries[animal["id"]].data)
-        changed = {k: (before.get(k), after.get(k)) for k in {*before, *after} if before.get(k) != after.get(k)}
+        # Where it alerts moved to the alert list (0.43): the animal's own copy goes on its next save.
+        moved = {"alert_at", "critical_at"}
+        changed = {k: (before.get(k), after.get(k)) for k in {*before, *after} - moved if before.get(k) != after.get(k)}
         assert not {k: v for k, v in changed.items() if v[0] not in (None, "", [], False)}, changed

@@ -19,13 +19,13 @@ const SECTIONS = [
   { value: "summary", label: "Last night" },
   { value: "recent", label: "Recent detections" },
   { value: "activity", label: "Activity" },
-  { value: "switches", label: "Critical alerts" },
+  { value: "switches", label: "Alerts that ring" },
   { value: "scan", label: "Scan a folder" },
 ];
 // The entities whose state the card shows; anything else changing needs no redraw.
 const SHOWN = new Set([
-  "night_summary", "to_review", "wildlife", "last_scan", "pest_critical", "other_critical", "unknown_critical", "motion_critical",
-  "last_seen", "last_photo", "location", "on_camera", "sightings_tonight", "recently_absent", "alerts", "critical_alerts", "missing_mode",
+  "night_summary", "to_review", "wildlife", "last_scan", "alert",
+  "last_seen", "last_photo", "location", "on_camera", "sightings_tonight", "recently_absent", "missing_mode",
   "last_detection", "last_frame",
 ]);
 
@@ -182,12 +182,14 @@ class NeighborhoodWatchCard extends HTMLElement {
   _devices() {
     const hass = this._hass;
     const byDevice = {};
+    const alerts = [];  // the alert list's switches: many share the one key
     for (const entry of Object.values(hass.entities || {})) {
       if (entry.platform !== DOMAIN || !entry.device_id) continue;
-      (byDevice[entry.device_id] ||= {})[entry.translation_key] = entry.entity_id;
+      if (entry.translation_key === "alert") alerts.push(entry.entity_id);
+      else (byDevice[entry.device_id] ||= {})[entry.translation_key] = entry.entity_id;
     }
     const hidden = new Set(this._config.hide || []);
-    const out = { animals: [], cameras: [], hub: null };
+    const out = { animals: [], cameras: [], hub: null, alerts };
     for (const [id, keys] of Object.entries(byDevice)) {
       const device = hass.devices?.[id];
       if (!device) continue;

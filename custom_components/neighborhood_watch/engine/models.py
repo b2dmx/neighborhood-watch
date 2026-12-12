@@ -21,7 +21,6 @@ class CameraConfig:
     skip_when: list[str]
     cooldown: logic.Cooldown
     reopened_by: list[str]
-    critical_except: frozenset[str] = frozenset()  # lower-case names that never ring here
     ai_notes: str = ""
     interval: float = 0  # minutes; 0 = only when a sensor triggers
     deter_lights: list[str] = field(default_factory=list)
@@ -68,8 +67,6 @@ class AnimalConfig:
     known_location: str | None = None
     appearance: dict[str, Any] | None = None
     sprite: str | None = None
-    alert_at: frozenset[str] | str = logic.EVERY
-    critical_at: frozenset[str] | str = frozenset()
 
     @property
     def key(self) -> str:
@@ -78,6 +75,10 @@ class AnimalConfig:
     @property
     def switch_key(self) -> str:
         return f"animal:{self.slug}"
+
+    @property
+    def named(self) -> logic.Named:
+        return logic.Named(self.name, self.priority, self.species, self.slug)
 
     @property
     def rule(self) -> logic.AnimalRule:
@@ -112,6 +113,3 @@ class Frame:
 def _appearance(value: Any) -> dict[str, Any] | None:
     """A stored card look; anything that isn't settings (text typed into an old form) is none."""
     return dict(value) if isinstance(value, Mapping) and value else None
-
-def builtin_switch_key(key: str) -> str:
-    return f"builtin:{key}"

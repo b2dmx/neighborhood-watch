@@ -258,14 +258,17 @@ async def test_state_of_removed_cameras_and_animals_is_forgotten(hass, watch):
     w = watch["watch"]
     w.data["cameras"]["gone"] = {"current": "Milo"}
     w.data["animals"]["gone"] = {"last_seen": None}
-    w.data["critical"]["animal:gone"] = True
-    w.data["critical"]["animal:luna"] = True
+    ann = w.recipients[0]
+    w.data["critical"]["person:gone"] = False
+    w.data["critical"][ann.switch_key] = False
+    w.data["alert_off"] = {"gone": [ann.subentry_id], w.alert_list[0]["id"]: [ann.subentry_id, "nobody"]}
     w.data["missing"]["gone"] = True
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     data = entry.runtime_data.data
     assert "gone" not in data["cameras"] and "gone" not in data["animals"] and "gone" not in data["missing"]
-    assert "animal:gone" not in data["critical"] and data["critical"]["animal:luna"] is True
+    assert data["critical"] == {ann.switch_key: False}
+    assert data["alert_off"] == {w.alert_list[0]["id"]: [ann.subentry_id]}  # deleted alerts and people go
 
 
 def test_crop_falls_back_to_the_whole_frame(tmp_path):

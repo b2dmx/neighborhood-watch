@@ -62,27 +62,21 @@ Watch hours start at 20:00–08:00 and whenever it is dark, and the pests at a u
 Afterwards, change anything on the [Neighborhood Watch page](#the-neighborhood-watch-page) in the sidebar, or on the integration page: **Add animal**, each animal's ⋮ → **Edit animal**, and **Configure** for the rest. Less-used settings sit in sections you can open. What each has:
 
 - **Cameras**. Besides its sensors and cooldowns, a camera has:
-  - **Never ring through silent mode here for**: while its **Critical alerts for anything here** switch is on, anything seen here rings through silent mode, except the animals listed (a pet that's allowed in the garage);
   - **What the AI should know about this view**: notes only this camera's checks see ("the bins are at the left"; "a cat behind the window on the right is an indoor pet");
   - **lights and a sound** that scare pests off.
-- **Add animal**: animals told apart by name, like your cats. Each has **Alert at** and **Critical alerts at** (see [Alerts](#alerts)).
-- **People**: someone who gets alerts. Each has these settings:
-  - their phone, and their critical sound and volume;
-  - **Never alert them about**: animals this person never hears about;
-  - **quiet zones** (like work) and **quiet hours**, and what happens there: critical alerts arrive as normal ones, or no alerts at all;
-  - whether they get missing-mode alerts.
+- **Add animal**: animals told apart by name, like your cats. What alerts, and where, is set on the sidebar page's Alerts tab (see [Alerts](#alerts)).
+- **People**: someone who gets alerts: their name, Home Assistant person and phone. Everything else about them (ring sound, quiet places and hours, what they never hear about) is easiest on the sidebar page's **Alerts** tab.
 
-  Each person also has a **"<name> gets critical alerts"** switch, shown on their phone's device (or the Neighborhood Watch device if no phone is found). Off: their critical alerts arrive as normal notifications.
+  Each person also has an **"<name>'s alerts can ring through silent mode"** switch, shown on their phone's device (or the Neighborhood Watch device if no phone is found). Off: every alert reaches them as a normal notification.
 
 ### The Neighborhood Watch page
 
 After setup, a **Neighborhood Watch** page appears in Home Assistant's sidebar (admins only). It has everything in one place, by topic:
 
 - **Review:** the sightings waiting for your answer, the same list as the card's To review section.
-- **Cameras:** every camera (open one to change it, add one, or **Remove camera**), and **When to watch**. A camera's page starts with its **Critical alerts for anything here** switch.
-- **Animals:** every animal (open, add, **Remove animal**). An animal's page starts with its switches and draws its card picture as you pick a look. The tab also has the critical alerts switches for pests, unknown animals, other wildlife and unsure motion, and the **Pests** and **Other animals and motion** settings.
-- **People:** everyone who gets alerts (open, add, **Remove person**); a person's page starts with their critical alerts switch.
-- **Alerts:** the alert settings and **Pictures in alerts**.
+- **Cameras:** every camera (open one to change it, add one, or **Remove camera**), and **When to watch**.
+- **Animals:** every animal (open, add, **Remove animal**). An animal's page starts with its Missing mode switch and draws its card picture as you pick a look. The tab also has the **Pests** list.
+- **Alerts:** one line: a circle with a person's picture (tap it to pick someone else, add a person, or copy one person's setup to another), then **Settings** and **Alerts** for that person (see [Alerts](#alerts)). Below: what applies to every alert, and **Pictures in alerts**.
 - **AI:** AI models and AI instructions.
 - **Detector:** **Local detector**, the detector's status, its training and past rounds, a **This week** line (how often it agreed with the AI, and how many animals it missed), and **Saved photos**.
 
@@ -95,9 +89,8 @@ Removing asks first. These are the same settings as **Configure** and **Add anim
 | Cameras | Pick one to change or remove, or add one |
 | When to watch | 20:00–08:00, also when dark, or all day; summary at 08:05; on camera for 10 min |
 | Alerts and people → People | Who gets alerts: pick one to change or remove, or add one |
-| Alerts and people → How alerts behave | Send alerts (on); lowest confidence that alerts (medium); early "Likely" alert (names it usually gets right); Right / Not sure / Other buttons on alerts (on); page that opens when you tap an alert (empty) |
-| Alerts and people → Pests | The pest list; where pests alert (Alert at / Critical at; default every camera) |
-| Alerts and people → Other animals and motion | Alert at / Critical at for Other wildlife, Unknown animals and Unsure motion (all every camera, except unsure motion: none) |
+| Alerts and people → How alerts behave | Send alerts (on); early "Likely" alert (names it usually gets right); Right / Not sure / Other buttons on alerts (on); page that opens when you tap an alert (empty) |
+| Alerts and people → Pests | The pest list |
 | Alerts and people → Pictures away from home | Public address for picture links (defaults to the external URL) |
 | AI and detector → AI models | First look, second opinion, paid models, when to ask the next model (10 s); optional busy hours for the first model (see [AI models](#ai-models)) |
 | AI and detector → Local detector | Address (empty: off; checked when you save); how much to rely on it (name animals it has proved); fine tuning. See [Local detector](#local-detector-optional) |
@@ -139,7 +132,7 @@ Each camera has a cooldown (3 min by default). Two optional overrides:
 | Sightings tonight / this week | Counted sightings since the last summary, and over 7 days |
 | Recently absent | On after the absent window without a sighting; while on, the AI must be sure. Not for priority animals, which have their own stricter rules |
 
-Every animal has **Alerts**, **Critical alerts** and **Missing mode** switches. Priority animals also get **Last confirmed**. They also get **Confirmed on camera**: on for the on-camera window after a high-confidence sighting only, with the camera as an attribute. **Confirmed today** shows whether that happened today. Use Confirmed on camera to trigger a feeder.
+Every animal has a **Missing mode** switch. Priority animals also get **Last confirmed**. They also get **Confirmed on camera**: on for the on-camera window after a high-confidence sighting only, with the camera as an attribute. **Confirmed today** shows whether that happened today. Use Confirmed on camera to trigger a feeder.
 
 ### Wildlife
 
@@ -149,7 +142,7 @@ Wildlife needs no device per animal. The Neighborhood Watch device has:
 |---|---|
 | Wildlife | The latest wildlife sighting; attribute `kinds` lists every kind seen, each with last seen, where, tonight and this-week counts, whether it's a pest, and its last sighting id (its photo); attribute `unknown` lists unknown cats and dogs the same way, with the coat of their latest sighting (shown on the card under Also seen) |
 | Wildlife on camera / Pest on camera | On for the on-camera window after a sure sighting; attributes `animal` and `camera`. Use them for lights or sounds |
-| Pests / Other wildlife / Unknown animals / Unsure motion critical alerts | Switches |
+| "<what> alert" (one per alert on the Alerts tab; "(rings)" when it rings through silent mode) | A switch: on while anyone gets that alert. Off turns it off for everyone it is for; attributes `what`, `where`, `rings` |
 
 ### Per camera
 
@@ -160,7 +153,6 @@ These join the camera's own device (from its integration, e.g. UniFi Protect), s
 | Animal | What it is seeing now (clears after the on-camera window), or "None" |
 | Last detection | The last result, with both AI answers, the models used and the time |
 | Last frame | The frame the AI last judged |
-| Critical alerts for anything here | A switch: anything seen here rings through silent mode, except the animals on the camera's page |
 
 ### Overall
 
@@ -189,21 +181,30 @@ These join the camera's own device (from its integration, e.g. UniFi Protect), s
 
 ## Alerts
 
-The integration sends the alerts itself, to every person you add. Every alert is about something: one of your animals, or one of four catch-alls under **Configure → Alerts and people** (Pests, and Other animals and motion): **pests**, **other wildlife** (every other wild animal), **unknown animals** (a cat or dog that isn't one of yours) and **unsure motion**. The catch-alls are set per group, not per kind. Each animal and catch-all has two settings:
+The integration sends the alerts itself, to every person you add. What alerts is a list you make on the sidebar page's **Alerts** tab. Pick a person with the circle at the top left, then:
 
-- **Alert at:** all cameras, chosen cameras, or none.
-- **Critical alerts at:** where its **Critical alerts switch** makes it ring through silent mode. Empty: every camera in Alert at. Picking a camera here also alerts there.
+**Alerts** lists every alert that person can get, each with a switch: on, they get it. **Create alert** asks three things:
 
-Every critical setting is a switch, so you can put it on a dashboard and flip it at short notice: one per camera and animal, and one per catch-all on the Neighborhood Watch device (also on the sidebar page's Animals tab). These all start off. On an iPhone, allow Critical Alerts for the Home Assistant app in iOS Settings → Notifications. Each person's **"<name> gets critical alerts"** switch starts on.
+1. **What:** one or more of: a group (**Any cat** and other kinds you have, **Any pet**, **Any wildlife**, **Anything at all**, with exceptions), one of your animals, a wildlife kind, or **Pests**, **Unknown animals** (a cat or dog that isn't yours), **Other wildlife** and **Unsure motion**.
+2. **Where:** all cameras, or the ones you pick.
+3. **How:** **Ring through silent mode** (on: it ignores the phone's silent mode and Focus; off: a normal alert), **How sure** the answer must be (●○○ any, ●●○ fairly, ●●● very: the same dots the alert shows), and **Every time** or **Once per visit**.
+
+A new alert is for everyone; **Only…** makes it for the people you pick. Tap an alert to change or delete it. When more than one alert covers a sighting, one notification is sent and the strongest setting wins: ringing over normal, every time over once per visit.
+
+A new setup starts with: any pet, pests (every time), unknown animals and other wildlife, at every camera, none ringing. An older setup's alerts are carried over as they were (an alert whose switch was off is kept, off for everyone).
+
+**Settings** is that person's own: the phone alerts go to; **Alerts can ring through silent mode** (off: all of theirs arrive as normal ones); ring sound and volume; whether they get missing-mode alerts; **Never alert them about**; **Quiet places** (zones like work) and **Quiet hours**, and whether nothing rings there or no alerts arrive at all. The circle's list also has **Copy <name>'s setup to…**, which gives another person the same alerts and settings (not the name or phone).
+
+Every alert is also a switch on the Neighborhood Watch device ("Pests alert (rings)"), so you can put one on a dashboard or in an automation; the card's **Alerts that ring** section shows the ringing ones. On an iPhone, allow Critical Alerts for the Home Assistant app in iOS Settings → Notifications.
 
 Then:
 
 - **High means as good as certain** (three bars). The local model's own answer is high from a score of 0.9 on an animal big enough to judge. An AI's answer about an animal is high only when the local model names the same one, or both AI models say it at high and the local model doesn't name another; otherwise it is medium. Your own ✓ is always certain. Because **Always strict** animals count at high only, they need that backing too.
-- **Confidence.** Answers below **Lowest confidence that alerts** (medium by default) don't alert; they wait in To review. Critical alerts, unsure motion and missing mode ignore it. Priority animals are always worded "Possible Luna".
-- **A camera's critical switch** makes anything seen there ring, except the animals listed on its page. Critical overrides "don't alert", so you hear about anything in the garage even if its own alerts are off. Harmless things (squirrels, birds, bugs, leaves) and a confident empty frame never alert.
-- **Visits.** The same animal seen again on the same camera within the camera's cooldown plus 10 minutes updates the earlier alert silently. Pests alert every time, so you know when one you scared off comes back.
+- **How sure.** An answer less sure than an alert asks for doesn't send that alert; it waits in To review. Unsure motion and missing mode ignore it. Priority animals are always worded "Possible Luna".
+- **Anything at all** at a camera covers what has no alert of its own, so you hear about anything in the garage. Harmless things (squirrels, birds, bugs, leaves) and a confident empty frame never alert.
+- **Visits.** With **Once per visit**, the same animal seen again on the same camera within the camera's cooldown plus 10 minutes updates the earlier alert silently. The starting Pests alert is **Every time**, so you know when one you scared off comes back.
 - **Missing mode** (any named animal) beats everything: any possible sighting, from either model at any confidence on any camera, sends a critical alert at full volume to the people who get missing-mode alerts. The AI always takes a second look, and cameras are checked all day, not only in watch hours. Turn it on with the animal's **Missing mode** switch: on its page (sidebar page → Animals) or on its device.
-- **Per person.** Muted animals are skipped. In a quiet zone or quiet hours, critical alerts arrive as normal ones, or not at all; missing-mode alerts always arrive.
+- **Per person.** What they never want to hear about is skipped. In a quiet place or quiet hours, ringing alerts arrive as normal ones, or not at all; missing-mode alerts always arrive.
 
 Each alert carries the frame the AI judged and three buttons: **✓ Right**, **? Not sure** and **… Other** (it was something else: it comes off that animal's tracking and waits in To review so you can pick what it was). They all work from a watch. Tapping the alert itself opens the page set under Configure → Alerts, e.g. `/neighborhood-watch#review` (the sidebar page, admins only) or a dashboard with the card, e.g. `/lovelace/pets#review`.
 
@@ -346,10 +347,10 @@ The integration installs a **Neighborhood Watch** card, so there's no resource t
 
 - **Needs a box** (under To review, with it; needs the vision service): answered animal photos training can't use yet. **Draw box**, drag around the animal, check it and **✓ Next** moves to the next one (on a touch screen, one finger draws; a second finger zooms and moves instead, and cancels the box in progress); **Can't box it** leaves the photo out for good. Newly answered photos show up within about five minutes.
 - **To review**: sightings waiting for a ✓, ? or It was… (see [Corrections](#corrections-and-saved-photos)). Tap a photo to enlarge it: the answers stay on screen there, also while zoomed in. **Draw a box** lets you drag a box around what is there (for an animal the detector learns from it before any other box: most useful on small or dark ones it missed; boxes around people or cars are kept with the photo but not learned from yet), then say what it was; **Remove box** takes it away. After a correction a small bar offers to add a note;
-- each animal's photo, where and when it was last seen, whether it's on camera now, and its Alerts, Critical and Missing mode switches. Its photo is its last real one: the newest sighting that was counted, or, when a wrong one is taken away, the newest photo you confirmed as it. Without a recent photo it shows the animal's pixel sprite (its own look, or the ready-made one nearest to its description);
+- each animal's photo, where and when it was last seen, whether it's on camera now, and its Missing mode switch. Its photo is its last real one: the newest sighting that was counted, or, when a wrong one is taken away, the newest photo you confirmed as it. Without a recent photo it shows the animal's pixel sprite (its own look, or the ready-made one nearest to its description);
 - wildlife, last night's summary, and each camera's last detection with ✓ / ? buttons (It was… is in To review);
 - **Activity**: the last 7 days, grouped by day, newest first. One line per visit: what was seen (animals, and people or cars when the detector reported them or you answered so), where, when, and about how long, from the first to the last check of it at that camera (checks closer than 10 minutes are one visit; cameras only check on motion, so it is an estimate). Each line says whether you've reviewed it. Tap a photo to enlarge it and correct it: the answer applies to that photo. A card whose sections are picked by hand shows it once **Activity** is ticked;
-- the critical-alert switches;
+- **Alerts that ring**: the alerts that ring through silent mode, each a switch (off = off for everyone);
 - **Scan a folder**: start a [bulk scan](#bulk-scanning-photos-and-videos) and see the last one's totals.
 
 Its editor picks the sections, the devices to hide and the animals to show under Also seen, and sets the rest:

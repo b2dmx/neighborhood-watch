@@ -19,20 +19,16 @@ from ..const import (
     LOCAL_FIRST,
     LOCAL_OFF,
     ACTION_PREFIX,
-    BUILTIN_KEYS,
-    CONF_ALERT_AT,
     CONF_ALERTS,
     CONF_BUTTONS,
     CONF_REVIEW_PAGE,
-    CONF_CRITICAL_AT,
-    CONF_MIN_CONFIDENCE,
     QUIET_NONE,
     VISIT_SLACK_MINUTES,
     DOMAIN,
     EVENT_SIGHTING,
 )
 from .files import _dt, _iso
-from .models import CameraConfig, RecipientConfig, Send, builtin_switch_key
+from .models import CameraConfig, RecipientConfig, Send
 
 _LOGGER = logging.getLogger(__package__)
 
@@ -40,58 +36,41 @@ _LOGGER = logging.getLogger(__package__)
 class AlertsMixin:
     """Who hears about a sighting, and scaring pests off. Part of WatchEngine."""
 
-    def camera_rule(self, cam: CameraConfig) -> logic.CameraRule:
-        return logic.CameraRule(
-            cam.slug, cam.name, self.critical_on(cam.switch_key), cam.critical_except
-        )
-
-    def alert_rules(self) -> dict[str, logic.AlertRule]:
-        """Each named animal, with its switches applied."""
-        floor = self.options.get(CONF_MIN_CONFIDENCE, logic.MEDIUM)
-        rules: dict[str, logic.AlertRule] = {}
-        for a in self.animals.values():
-            rules[a.key] = logic.AlertRule(
-                a.name,
-                alert_at=a.alert_at,
-                min_confidence=floor,
-                critical_at=a.critical_at or a.alert_at,
-                alerts_on=self.alerts_on(a.switch_key),
-                critical_on=self.critical_on(a.switch_key),
-                priority=a.priority,
-            )
-        return rules
-
-    def builtin_rules(self) -> dict[str, logic.AlertRule]:
-        floor = self.options.get(CONF_MIN_CONFIDENCE, logic.MEDIUM)
-        rules = {}
-        for name, key in BUILTIN_KEYS.items():
-            alert_at = logic.cameras(self.options.get(f"{key}_{CONF_ALERT_AT}", []))
-            rules[name] = logic.AlertRule(
-                name,
-                alert_at=alert_at,
-                min_confidence=floor,
-                critical_at=logic.cameras(self.options.get(f"{key}_{CONF_CRITICAL_AT}", [])) or alert_at,
-                critical_on=self.critical_on(builtin_switch_key(key)),
-                repeat_every=name == logic.BUILTIN_PEST,  # scared off and back: tell again
-            )
-        return rules
-
-    def _repeat(
-        self,
-        cam: CameraConfig,
-        v: logic.Verdict,
-        now: datetime,
-        rules: dict[str, logic.AlertRule],
-        builtins: dict[str, logic.AlertRule],
-    ) -> tuple[bool, str | None]:
+    def _repeat(self, cam: CameraConfig, v: logic.Verdict, now: datetime) -> tuple[bool, str | None]:
         """Is this the same visit as the subject's last sighting at this camera?"""
-        rule = logic.subject_of(v, rules, builtins, self.pests)
-        if rule is None:
+        subject = logic.subject_of(v, self.named, self.pests)
+        if subject is None:
             return False, None
         visits = self.camera_state(cam.slug).setdefault("visits", {})
-        gap = logic.cooldown_window(cam.cooldown, rule.priority, False).total_seconds() / 60
-        same = logic.same_visit(_dt(visits.get(rule.key)), now, gap, VISIT_SLACK_MINUTES)
-        return same, rule.key
+        gap = logic.cooldown_window(cam.cooldown, subject.priority, False).total_seconds() / 60
+        same = logic.same_visit(_dt(visits.get(subject.key)), now, gap, VISIT_SLACK_MINUTES)
+        return same, subject.key
+
+    def _alerts_for(
+        self,
+        person: RecipientConfig,
+        cam: CameraConfig,
+        v: logic.Verdict,
+        when: str,
+        missing: set[str],
+        **how: Any,
+    ) -> list[logic.Alert]:
+        """What this person hears about a sighting: the alerts they get, their mutes and
+        whether missing-mode alerts go to them."""
+        alerts = logic.plan_alerts(
+            v, logic.CameraRule(cam.slug, cam.name), self.named, self.specs_for(person), missing, when,
+            pests=self.pests, **how,
+        )
+        kept = []
+        for alert in alerts:
+            if alert.audience == logic.AUDIENCE_MISSING and not person.missing_alerts:
+                continue
+            if alert.audience == logic.AUDIENCE_NOT_MISSING and person.missing_alerts:
+                continue
+            if alert.kind != "missing" and {alert.subject.lower(), v.animal.lower()} & person.muted:
+                continue
+            kept.append(alert)
+        return kept
 
     def _plan_alerts(
         self,
@@ -106,24 +85,17 @@ class AlertsMixin:
         if not self.options.get(CONF_ALERTS, True) or not self.recipients:
             return []
         missing = {a.key for a in self.animals.values() if self.missing_mode(a)}
-        rules, builtins = self.alert_rules(), self.builtin_rules()
-        repeat, visit_key = (False, None) if test else self._repeat(cam, v, now, rules, builtins)
-        alerts = logic.plan_alerts(
-            v,
-            self.camera_rule(cam),
-            rules,
-            builtins,
-            missing,
-            logic.clock(dt_util.as_local(now)),
-            test=test,
-            repeat=repeat,
-            pests=self.pests,
-            deterred=deterred,
-        )
-        if visit_key and any(a.kind != "missing" for a in alerts):
+        repeat, visit_key = (False, None) if test else self._repeat(cam, v, now)
+        when = logic.clock(dt_util.as_local(now))
+        planned = [
+            (person, alert)
+            for person in self.recipients
+            for alert in self._alerts_for(person, cam, v, when, missing, test=test, repeat=repeat, deterred=deterred)
+        ]
+        if visit_key and any(a.kind != "missing" for _p, a in planned):
             self.camera_state(cam.slug).setdefault("visits", {})[visit_key] = _iso(now)
             self._save()
-        if not alerts:
+        if not planned:
             return []
         image = self.image_url(cam.slug, now)
         actions = []
@@ -135,23 +107,9 @@ class AlertsMixin:
                 # sighting leaves that animal's tracking and waits in To review for the pick.
                 {"action": f"{ACTION_PREFIX}|other|{sid}", "title": "… Other"},
             ]
-        return self._sends(alerts, v, image, actions)
-
-    def _sends(
-        self, alerts: list[logic.Alert], v: logic.Verdict, image: str, actions: list[dict[str, str]]
-    ) -> list[Send]:
-        """Each alert to each person it is for."""
-        sends: list[Send] = []
-        for alert in alerts:
-            for person in self.recipients:
-                if alert.audience == logic.AUDIENCE_MISSING and not person.missing_alerts:
-                    continue
-                if alert.audience == logic.AUDIENCE_NOT_MISSING and person.missing_alerts:
-                    continue
-                if alert.kind != "missing" and {alert.subject.lower(), v.animal.lower()} & person.muted:
-                    continue
-                sends.append((person, alert, image, actions))
-        return sends
+        # In order: every missing-mode alert first.
+        planned.sort(key=lambda pa: pa[1].kind != "missing")
+        return [(person, alert, image, actions) for person, alert in planned]
 
     def _early_sends(
         self, cam: CameraConfig, detector: dict[str, Any] | None, now: datetime
@@ -175,23 +133,24 @@ class AlertsMixin:
         ):
             return "", []
         guess = replace(guess, confidence=logic.HIGH, unchecked=False)  # weighed like a real one
-        rules, builtins = self.alert_rules(), self.builtin_rules()
-        if self._repeat(cam, guess, now, rules, builtins)[0]:
+        if self._repeat(cam, guess, now)[0]:
             return "", []
         missing = {a.key for a in self.animals.values() if self.missing_mode(a)}
         when = logic.clock(dt_util.as_local(now))
-        planned = logic.plan_alerts(
-            guess, self.camera_rule(cam), rules, builtins, missing, when, pests=self.pests
-        )
-        early = {
-            a.tag: replace(
-                a, title=f"Likely {guess.animal} — {cam.name}", message=f"{when} · Checking…",
-                urgency=logic.NORMAL, volume=None, quiet=False,
-            )
-            for a in planned
-        }
-        sends = self._sends(list(early.values()), guess, self.image_url(cam.slug, now), [])
-        return guess.animal, [s for s in sends if s[0].notify.startswith("mobile_app_")]
+        image = self.image_url(cam.slug, now)
+        sends: list[Send] = []
+        for person in self.recipients:
+            if not person.notify.startswith("mobile_app_"):
+                continue
+            early = {
+                a.tag: replace(
+                    a, title=f"Likely {guess.animal} — {cam.name}", message=f"{when} · Checking…",
+                    urgency=logic.NORMAL, volume=None, quiet=False,
+                )
+                for a in self._alerts_for(person, cam, guess, when, missing)
+            }
+            sends += [(person, alert, image, []) for alert in early.values()]
+        return guess.animal, sends
 
     async def _finish_early(self, guess: str, early: list[Send], sends: list[Send], v: logic.Verdict) -> None:
         """Deliver the real alerts. One that confirms the guess replaces it without a second
@@ -352,7 +311,7 @@ class AlertsMixin:
 
     def test_event(self, cam: CameraConfig, animal: str, confidence: str, candidate: str) -> dict[str, Any]:
         now = dt_util.utcnow()
-        rule = self.rules.get(animal.lower())
+        rule = self.named.get(animal.lower())
         if candidate == "auto":
             candidate_name = rule.name if rule and rule.priority else ""
         elif candidate == "yes":

@@ -131,6 +131,17 @@ async def watch(hass: HomeAssistant, tmp_path: Path, freezer):
         }
 
 
+async def add_alert(hass: HomeAssistant, watch, **alert: Any) -> dict[str, Any]:
+    """As Create alert on the sidebar page saves one (the integration reloads)."""
+    from custom_components.neighborhood_watch import alertlist
+
+    w = watch["entry"].runtime_data
+    made = alertlist.clean(alert, [c.slug for c in w.cameras.values()], [r.subentry_id for r in w.recipients])
+    w.async_save_options({"alert_list": [*w.alert_list, made]})
+    await hass.async_block_till_done()
+    return made
+
+
 def _jpeg() -> bytes:
     from io import BytesIO
 

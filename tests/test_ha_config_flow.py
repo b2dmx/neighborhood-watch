@@ -217,7 +217,7 @@ def _entry(hass: HomeAssistant) -> MockConfigEntry:
 
 
 MENUS = {
-    "alerts_menu": {"people", "alerts", "pests", "catch_alls", "notifications"},
+    "alerts_menu": {"people", "alerts", "pests", "notifications"},
     "ai_menu": {"models", "detector", "training", "identification"},
 }
 
@@ -245,13 +245,13 @@ async def test_add_camera_prefills_and_rejects_duplicates(hass: HomeAssistant, r
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {"name": "Garage", "timing": {"cooldown": 3, "priority_cooldown": 0, "missing_cooldown": 0},
-         "critical_alerts": {}, "deterrent": {}},
+         "deterrent": {}},
     )
     assert result["errors"] == {"name": "name_taken"}
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {"name": "Driveway", "timing": {"cooldown": 2, "priority_cooldown": 0, "missing_cooldown": 0},
-         "critical_alerts": {}, "deterrent": {}},
+         "deterrent": {}},
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     names = sorted(d["name"] for d in entry.options["cameras"].values())
@@ -267,19 +267,18 @@ async def test_edit_camera_keeps_its_slug_and_remove(hass: HomeAssistant, ready)
         result["flow_id"],
         {"camera": "camera.backyard_cam_high_resolution_channel", "name": "Garage Door",
          "timing": {"cooldown": 10, "priority_cooldown": 30, "missing_cooldown": 2},
-         "critical_alerts": {"critical_except": ["Luna"]}, "deterrent": {}, "remove": False},
+         "deterrent": {}, "remove": False},
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options["cameras"]["cam1"]["slug"] == "garage"
     assert entry.options["cameras"]["cam1"]["name"] == "Garage Door"
     assert entry.options["cameras"]["cam1"]["cooldown"] == 10
-    assert entry.options["cameras"]["cam1"]["critical_except"] == ["luna"]
     result = await _options(hass, entry, "cameras")
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"camera": "cam1"})
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {"camera": "camera.backyard_cam_high_resolution_channel", "name": "Garage Door",
-         "timing": {}, "critical_alerts": {}, "deterrent": {}, "remove": True},
+         "timing": {}, "deterrent": {}, "remove": True},
     )
     assert entry.options["cameras"] == {}
 
@@ -387,24 +386,13 @@ async def test_options_alerts_and_training(hass: HomeAssistant, ready, tmp_path)
     entry = _entry(hass)
     result = await _options(hass, entry, "alerts")
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"alerts": False, "min_confidence": "high", "correction_buttons": True}
+        result["flow_id"], {"alerts": False, "correction_buttons": True}
     )
-    assert entry.options["alerts"] is False and entry.options["min_confidence"] == "high"
+    assert entry.options["alerts"] is False
     result = await _options(hass, entry, "pests")
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"pests": ["Raccoon"], "pest_alert_at": ["garage"], "pest_critical_at": []}
-    )
-    result = await _options(hass, entry, "catch_alls")
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        {"unknown": {"unknown_alert_at": ["*"], "unknown_critical_at": []},
-         "other": {"other_alert_at": ["garage"], "other_critical_at": ["*"]},
-         "motion": {"motion_alert_at": [], "motion_critical_at": []}},
-    )
-    assert not {"pest", "unknown", "other", "motion"} & set(entry.options)  # stored flat
-    assert entry.options["other_alert_at"] == ["*"] and entry.options["other_critical_at"] == ["*"]
-    assert entry.options["motion_alert_at"] == []
-    assert entry.options["pests"] == ["Raccoon"] and entry.options["pest_alert_at"] == ["garage"]
+    assert [str(k) for k in result["data_schema"].schema] == ["pests"]  # where they alert: the Alerts tab
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"pests": ["Raccoon"]})
+    assert entry.options["pests"] == ["Raccoon"]
     result = await _options(hass, entry, "training")
     # The folder is checked: a full path, and one that can be written to (made if need be).
     result = await hass.config_entries.options.async_configure(
@@ -552,7 +540,7 @@ async def test_person_page_lists_phones_by_device_name(hass: HomeAssistant, read
     assert {"value": "mobile_app_phone_a", "label": "Phone A"} in selector.config["options"]
 
 
-async def test_options_schedule_and_catch_alls_fold_into_sections(hass: HomeAssistant, ready):
+async def test_options_schedule_folds_into_sections(hass: HomeAssistant, ready):
     entry = _entry(hass)
     result = await _options(hass, entry, "schedule")
     assert {"more"} <= {str(k) for k in result["data_schema"].schema}
@@ -563,11 +551,6 @@ async def test_options_schedule_and_catch_alls_fold_into_sections(hass: HomeAssi
     )
     assert entry.options["summary_time"] == "09:00:00" and entry.options["on_camera_minutes"] == 5
     assert "more" not in entry.options
-    result = await _options(hass, entry, "catch_alls")
-    assert [str(k) for k in result["data_schema"].schema] == ["unknown", "other", "motion"]
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {})  # all left folded
-    assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert entry.options["unknown_alert_at"] == ["*"] and entry.options["motion_alert_at"] == []
 
 
 
@@ -599,7 +582,7 @@ async def test_camera_names_and_entities_are_not_set_up_twice(hass: HomeAssistan
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {"camera": "camera.backyard_cam_high_resolution_channel", "name": "DRIVEWAY!",
-         "timing": {}, "critical_alerts": {}, "deterrent": {}, "remove": False},
+         "timing": {}, "deterrent": {}, "remove": False},
     )
     assert result["errors"] == {"name": "name_taken"}  # reads as the Driveway camera
 
@@ -611,7 +594,7 @@ async def test_removing_a_camera_takes_it_out_of_reopened_by(hass: HomeAssistant
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {"camera": "camera.backyard_cam_high_resolution_channel", "name": "Garage",
-         "timing": {}, "critical_alerts": {}, "deterrent": {}, "remove": True},
+         "timing": {}, "deterrent": {}, "remove": True},
     )
     assert list(entry.options["cameras"]) == ["cam2"]
     assert entry.options["cameras"]["cam2"]["reopened_by"] == []
@@ -705,7 +688,7 @@ async def test_a_camera_moved_to_another_entity_gets_that_ones_sensors(hass: Hom
     entry = _entry(hass)
     cam1 = {**entry.options["cameras"]["cam1"], "camera": "camera.side_gate"}
     hass.config_entries.async_update_entry(entry, options={**entry.options, "cameras": {"cam1": cam1}})
-    form = {"name": "Garage", "timing": {}, "critical_alerts": {}, "deterrent": {}, "remove": False}
+    form = {"name": "Garage", "timing": {}, "deterrent": {}, "remove": False}
     result = await _options(hass, entry, "cameras")
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"camera": "cam1"})
     result = await hass.config_entries.options.async_configure(

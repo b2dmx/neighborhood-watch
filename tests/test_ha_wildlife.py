@@ -11,7 +11,7 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.neighborhood_watch.const import DOMAIN
 from .test_ha_integration import FIRST, SECOND, trigger
-from .helpers import camera_options, kinds, state, watch  # noqa: F401 - watch is a fixture
+from .helpers import add_alert, camera_options, kinds, state, watch  # noqa: F401 - watch is a fixture
 
 
 async def test_wildlife_is_tracked_on_the_hub(hass, watch):
@@ -21,9 +21,9 @@ async def test_wildlife_is_tracked_on_the_hub(hass, watch):
     assert (raccoon["where"], raccoon["tonight"], raccoon["pest"]) == ("Yard", 1, True)
     pest = state(hass, "binary_sensor.neighborhood_watch_pest_on_camera")
     assert (pest.state, pest.attributes["animal"], pest.attributes["camera"]) == ("on", "Raccoon", "Yard")
-    assert state(hass, "switch.neighborhood_watch_pests_critical_alerts").state == "off"
+    assert state(hass, "switch.neighborhood_watch_pests_alert").state == "on"
     assert hass.states.get("sensor.raccoon_location") is None  # no device per wild animal
-    assert state(hass, "switch.garage_critical_alerts_for_anything_here").state == "off"
+    assert hass.states.get("switch.garage_critical_alerts_for_anything_here") is None  # now an alert you add
     (event,) = watch["events"]
     assert event.data["sighting_id"]
 
@@ -48,7 +48,7 @@ async def test_older_setup_is_moved_to_alert_at(hass, watch):
 
 
 async def test_critical_switch_but_quiet_zone_mutes_it(hass, watch):
-    await hass.services.async_call("switch", "turn_on", {"entity_id": "switch.neighborhood_watch_pests_critical_alerts"}, blocking=True)
+    await add_alert(hass, watch, what=["pest"], where=["*"], ring=True)
     watch["ai"].say(FIRST, "Raccoon|high|na|na|")
     await trigger(hass, "yard")
     by = {m["to"]: m["data"]["push"] for m in watch["sent"]}
@@ -114,7 +114,7 @@ async def test_wildlife_names_and_notes_reach_the_prompt(hass, watch):
 
 
 async def test_android_critical_fields_and_plain_notify(hass, watch):
-    await hass.services.async_call("switch", "turn_on", {"entity_id": "switch.neighborhood_watch_pests_critical_alerts"}, blocking=True)
+    await add_alert(hass, watch, what=["pest"], where=["*"], ring=True)
     watch["ai"].say(FIRST, "Raccoon|high|na|na|")
     await trigger(hass, "yard")
     bo = next(m for m in watch["sent"] if m["to"] == "bo")

@@ -61,12 +61,9 @@ from homeassistant.util import dt as dt_util, slugify
 from . import logic
 from .const import (
     BUILTIN_KEYS,
-    CONF_ALERT_AT,
     CONF_ALERTS,
     CONF_BUTTONS,
     CONF_REVIEW_PAGE,
-    CONF_CRITICAL_AT,
-    CONF_CRITICAL_EXCEPT,
     CONF_CRITICAL_SOUND,
     CONF_CRITICAL_VOLUME,
     CONF_DATASET,
@@ -90,7 +87,6 @@ from .const import (
     COMMON_WILDLIFE,
     DEFAULT_WILDLIFE_PICKS,
     CONF_INTERVAL,
-    CONF_MIN_CONFIDENCE,
     CONF_EARLY_ALERT,
     CONF_HEDGE_SECONDS,
     CONF_PAGE_PASSWORD,
@@ -218,7 +214,7 @@ def _number(low: float, high: float, unit: str) -> NumberSelector:
 
 # Collapsible groups on the long forms. Only the form is grouped: the values are flattened
 # again before they are checked and saved, so stored settings keep their flat keys.
-CAMERA_SECTIONS = ("timing", "critical_alerts", "deterrent")
+CAMERA_SECTIONS = ("timing", "deterrent")
 PERSON_SECTIONS = ("critical_alerts", "mutes", "quiet")
 ANIMAL_SECTIONS = ("looks", "rules", "last_seen")
 MODELS_SECTIONS = ("first_model_hours",)
@@ -248,38 +244,8 @@ def _flatten(user_input: Mapping[str, Any], sections: tuple[str, ...]) -> dict[s
     return flat
 
 
-def _where(cameras: list[SelectOptionDict]) -> SelectSelector:
-    """A camera picker for Alert at / Critical at: "All cameras" or chosen ones; empty = none."""
-    return SelectSelector(
-        SelectSelectorConfig(
-            options=[SelectOptionDict(value=logic.EVERY, label="All cameras"), *cameras],
-            multiple=True,
-        )
-    )
-
-
 def _names(names: list[str]) -> SelectSelector:
     return SelectSelector(SelectSelectorConfig(options=names, multiple=True, custom_value=True))
-
-
-def _alert_fields(values: Mapping[str, Any], cameras: list[SelectOptionDict], prefix: str = "") -> dict:
-    return {
-        vol.Optional(f"{prefix}{CONF_ALERT_AT}", default=list(values.get(f"{prefix}{CONF_ALERT_AT}", [logic.EVERY]))): _where(cameras),
-        vol.Optional(f"{prefix}{CONF_CRITICAL_AT}", default=list(values.get(f"{prefix}{CONF_CRITICAL_AT}", []))): _where(cameras),
-    }
-
-
-def _alert_data(user_input: Mapping[str, Any], prefix: str = "") -> dict[str, list[str]]:
-    """Critical overrides "don't alert", so its cameras are also alert cameras."""
-    alert = list(user_input.get(f"{prefix}{CONF_ALERT_AT}") or [])
-    critical = list(user_input.get(f"{prefix}{CONF_CRITICAL_AT}") or [])
-    if logic.EVERY in critical:
-        critical = [logic.EVERY]
-    if logic.EVERY in alert or logic.EVERY in critical:
-        alert = [logic.EVERY]
-    else:
-        alert += [c for c in critical if c not in alert]
-    return {f"{prefix}{CONF_ALERT_AT}": alert, f"{prefix}{CONF_CRITICAL_AT}": critical}
 
 
 NEW = "add_new"  # the "+ Add ..." choice; camera and person ids are uuid hex
@@ -460,15 +426,6 @@ def _camera_schema(
         )
     timing[vol.Required(CONF_INTERVAL, default=values.get(CONF_INTERVAL, 0))] = _minutes(240)
     fields[vol.Required("timing", default={})] = _section(timing)
-    if subjects:
-        fields[vol.Required("critical_alerts", default={})] = _section(
-            {
-                vol.Optional(
-                    CONF_CRITICAL_EXCEPT,
-                    default=_pick(list(values.get(CONF_CRITICAL_EXCEPT) or []), subjects),
-                ): _names(subjects)
-            }
-        )
     fields[vol.Required("deterrent", default={})] = _section(
         {
             vol.Optional(CONF_DETER_LIGHTS, default=values.get(CONF_DETER_LIGHTS, [])): LIGHTS,
@@ -493,7 +450,6 @@ def _camera_data(user_input: Mapping[str, Any], slug: str, camera: str) -> dict[
         CONF_MISSING_COOLDOWN: user_input.get(CONF_MISSING_COOLDOWN, 0),
         CONF_REOPENED_BY: user_input.get(CONF_REOPENED_BY, []),
         CONF_INTERVAL: user_input.get(CONF_INTERVAL, 0),
-        CONF_CRITICAL_EXCEPT: [n.lower() for n in user_input.get(CONF_CRITICAL_EXCEPT) or []],
         CONF_AI_NOTES: (user_input.get(CONF_AI_NOTES) or "").strip(),
         CONF_DETER_LIGHTS: user_input.get(CONF_DETER_LIGHTS, []),
         CONF_DETER_MINUTES: user_input.get(CONF_DETER_MINUTES, 2),
@@ -549,11 +505,10 @@ def _animal_schema(
             ): ObjectSelector(),
         }
     )
-    # Where it alerts first; the coat checks only apply to a priority animal, so they sit
-    # right under it.
+    # The coat checks only apply to a priority animal, so they sit right under it. Where
+    # it alerts is on the sidebar page's Alerts tab.
     fields[vol.Required("rules", default={})] = _section(
         {
-            **_alert_fields(values, cameras),
             vol.Required(CONF_PRIORITY, default=values.get(CONF_PRIORITY, False)): BOOL,
             vol.Required(CONF_PATTERN, default=values.get(CONF_PATTERN, "na")): PATTERN,
             vol.Required(CONF_BASE, default=values.get(CONF_BASE, "na")): BASE,
@@ -588,7 +543,6 @@ def _animal_data(user_input: Mapping[str, Any], slug: str, added: str) -> dict[s
         CONF_PRIORITY: bool(user_input.get(CONF_PRIORITY)),
         # A priority animal has its own, stricter rules: Always strict is ignored for it.
         CONF_ALWAYS_STRICT: bool(user_input.get(CONF_ALWAYS_STRICT)) and not user_input.get(CONF_PRIORITY),
-        **_alert_data(user_input),
         CONF_ADDED: added,
         CONF_KNOWN_LAST_SEEN: user_input.get(CONF_KNOWN_LAST_SEEN) or None,
         CONF_KNOWN_LOCATION: (user_input.get(CONF_KNOWN_LOCATION) or "").strip() or None,
@@ -906,7 +860,7 @@ class WatchOptionsFlow(OptionsFlow):
         """Who hears about what."""
         return self.async_show_menu(
             step_id="alerts_menu",
-            menu_options=["people", "alerts", "pests", "catch_alls", "notifications"],
+            menu_options=["people", "alerts", "pests", "notifications"],
         )
 
     async def async_step_ai_menu(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -1146,7 +1100,6 @@ class WatchOptionsFlow(OptionsFlow):
             data_schema=vol.Schema(
                 {
                     vol.Required(CONF_ALERTS, default=values[CONF_ALERTS]): BOOL,
-                    vol.Required(CONF_MIN_CONFIDENCE, default=values[CONF_MIN_CONFIDENCE]): CONFIDENCE,
                     vol.Required(CONF_EARLY_ALERT, default=values[CONF_EARLY_ALERT]): SelectSelector(
                         SelectSelectorConfig(options=EARLY_ALERT_MODES, translation_key="early_alert")
                     ),
@@ -1159,35 +1112,15 @@ class WatchOptionsFlow(OptionsFlow):
         )
 
     async def async_step_pests(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Which kinds are pests, and where they alert."""
+        """Which kinds are pests. Where they alert is on the sidebar page's Alerts tab."""
         if user_input is not None:
             return self._save(
-                {
-                    CONF_PESTS: [p.strip().title() for p in user_input.get(CONF_PESTS, []) if p.strip()],
-                    **_alert_data(user_input, "pest_"),
-                }
+                {CONF_PESTS: [p.strip().title() for p in user_input.get(CONF_PESTS, []) if p.strip()]}
             )
         fields: dict[Any, Any] = {
             vol.Optional(CONF_PESTS, default=list(self._values.get(CONF_PESTS) or [])): PESTS,
-            **_alert_fields(self._values, _camera_options(self.config_entry), "pest_"),
         }
         return self.async_show_form(step_id="pests", data_schema=vol.Schema(fields))
-
-    async def async_step_catch_alls(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Unknown animals, other wildlife and unsure motion: where each alerts."""
-        if user_input is not None:
-            user_input = _flatten(user_input, CATCH_ALL_SECTIONS)
-            data: dict[str, Any] = {}
-            for key in CATCH_ALL_SECTIONS:
-                data.update(_alert_data(user_input, f"{key}_"))
-            return self._save(data)
-        cameras = _camera_options(self.config_entry)
-        # One folded group each, in the order the page describes them.
-        fields: dict[Any, Any] = {
-            vol.Required(key, default={}): _section(_alert_fields(self._values, cameras, f"{key}_"))
-            for key in CATCH_ALL_SECTIONS
-        }
-        return self.async_show_form(step_id="catch_alls", data_schema=vol.Schema(fields))
 
     async def async_step_training(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}

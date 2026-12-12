@@ -109,11 +109,9 @@ async def test_panel_roster_lists_cameras_people_and_animals(hass, watch, hass_w
     assert [p["name"] for p in result["people"]] == ["Ann", "Bo"]
     assert [a["name"] for a in result["animals"]] == ["Luna", "Milo"]
     assert result["cameras"][0]["camera"] == "camera.garage"
-    # The critical-alerts switches the page shows as toggles.
-    assert result["cameras"][0]["critical"] == "switch.garage_critical_alerts_for_anything_here"
-    assert result["animals"][0]["critical"] == "switch.luna_critical_alerts"
-    assert result["catch_all_critical"]["pest"] == "switch.neighborhood_watch_pests_critical_alerts"
-    assert result["catch_all_critical"]["motion"] == "switch.neighborhood_watch_unsure_motion_critical_alerts"
+    # Alerts are on the Alerts tab now: no alert switches in the lists.
+    assert "critical" not in result["cameras"][0] and "critical" not in result["animals"][0]
+    assert "catch_all_critical" not in result
     assert result["second_opinion"] is True and result["animals"][0]["needs_second_opinion"] is True  # priority
 
 
@@ -123,7 +121,7 @@ async def test_panel_roster_has_the_page_switches_and_a_reload_marker(hass, watc
     result = (await ws.receive_json())["result"]
     assert result["dataset"] is True  # saving checked photos is on unless turned off
     luna = result["animals"][0]
-    assert luna["alerts"] == "switch.luna_alerts" and luna["missing"] == "switch.luna_missing_mode"
+    assert "alerts" not in luna and luna["missing"] == "switch.luna_missing_mode"
     assert all(p["critical"] and p["critical"].startswith("switch.") for p in result["people"])
     await ws.send_json({"id": 2, "type": "neighborhood_watch/roster"})
     assert (await ws.receive_json())["result"]["loaded_at"] == result["loaded_at"]  # same run, same marker
@@ -156,7 +154,7 @@ async def test_every_form_the_sidebar_page_opens_is_still_in_the_menu(hass, watc
     script = (Path(__file__).parent.parent / "custom_components/neighborhood_watch/frontend/neighborhood-watch-panel.js").read_text(encoding="utf-8")
     block = re.search(r"const FORMS = \{(.*?)\n\};", script, re.S).group(1)
     paths = [re.findall(r'"(\w+)"', p) for p in re.findall(r'\[("[^\[\]]*")\]', block)]
-    assert len(paths) >= 7
+    assert len(paths) >= 6
     assert '["alerts_menu", kind, pick] : [kind, pick]' in script  # a person's and a camera's pages
     entry = watch["entry"]
     for path in [*paths, ["alerts_menu", "people"], ["cameras"]]:
@@ -165,3 +163,120 @@ async def test_every_form_the_sidebar_page_opens_is_still_in_the_menu(hass, watc
             result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": step})
         assert result["type"] is FlowResultType.FORM, path
         hass.config_entries.options.async_abort(result["flow_id"])
+
+
+# --- the Alerts tab ---
+
+
+async def _ask(ws, n: int, kind: str, **data):
+    await ws.send_json({"id": n, "type": f"neighborhood_watch/{kind}", **data})
+    return await ws.receive_json()
+
+
+async def test_alerts_tab_gets_alerts_people_and_what_can_be_picked(hass, watch, hass_ws_client):
+    hass.states.async_set("person.cy", "home", {"friendly_name": "Cy"})
+    ws = await hass_ws_client(hass)
+    result = (await _ask(ws, 1, "alerts"))["result"]
+    assert result["loaded"] and [a["label"] for a in result["alerts"]][0] == "Any pet"
+    assert all(a["off"] == [] or a["ring"] for a in result["alerts"])
+    ann, bo = result["people"]
+    assert (ann["name"], ann["person"], ann["ring"], ann["missing_alerts"], ann["quiet_zones"]) == (
+        "Ann", "person.ann", True, True, ["zone.work"])
+    assert (bo["notify_service"], bo["quiet_mode"], bo["muted"]) == ("mobile_app_bo", "normal", [])
+    assert result["others"] == [{"person": "person.cy", "name": "Cy", "picture": None}]  # not set up yet
+    assert [c["slug"] for c in result["cameras"]] == ["garage", "yard"]
+    tokens = {w["token"]: w for w in result["what"]}
+    assert {"pets", "wildlife", "*", "animal:luna", "animal:milo", "pest", "unknown", "other", "motion"} <= set(tokens)
+    assert tokens["animal:luna"]["label"] == "Luna" and tokens["raccoon"]["pest"] is True
+    assert {"zone": "zone.work", "name": "Work"} in result["zones"]
+    assert {p["service"] for p in result["phones"]} >= {"mobile_app_ann", "mobile_app_bo"}
+
+
+async def test_alerts_tab_creates_changes_and_deletes_an_alert(hass, watch, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    entry = watch["entry"]
+    bad = await _ask(ws, 1, "alerts/save", alert={"what": [], "where": ["*"]})
+    assert bad["success"] is False and bad["error"]["message"] == "Pick what the alert is for."
+    made = (await _ask(ws, 2, "alerts/save", alert={"what": ["animal:milo", "raccoon"], "where": ["yard"], "ring": True}))["result"]
+    await hass.async_block_till_done()
+    saved = next(a for a in entry.options["alert_list"] if a["id"] == made["id"])
+    assert (saved["what"], saved["where"], saved["ring"], saved["sure"], saved["only"]) == (
+        ["animal:milo", "raccoon"], ["yard"], True, "medium", [])
+    assert hass.states.get("switch.neighborhood_watch_milo_raccoon_alert_rings").state == "on"
+    count = len(entry.options["alert_list"])
+    await _ask(ws, 3, "alerts/save", alert={**saved, "where": ["*"], "every": True})
+    await hass.async_block_till_done()
+    changed = next(a for a in entry.options["alert_list"] if a["id"] == made["id"])
+    assert (changed["where"], changed["every"]) == (["*"], True) and len(entry.options["alert_list"]) == count
+    assert (await _ask(ws, 4, "alerts/delete", alert_id=made["id"]))["success"]
+    await hass.async_block_till_done()
+    assert made["id"] not in {a["id"] for a in entry.options["alert_list"]}
+    assert hass.states.get("switch.neighborhood_watch_milo_raccoon_alert_rings") is None  # its switch goes too
+
+
+async def test_alerts_tab_switches_an_alert_for_one_person(hass, watch, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    result = (await _ask(ws, 1, "alerts"))["result"]
+    pets, ann = result["alerts"][0], result["people"][0]
+    assert (await _ask(ws, 2, "alerts/toggle", alert_id=pets["id"], person=ann["id"], on=False))["success"]
+    result = (await _ask(ws, 3, "alerts"))["result"]
+    assert result["alerts"][0]["off"] == [ann["id"]]
+    await _ask(ws, 4, "alerts/toggle", alert_id=pets["id"], person=ann["id"], on=True)
+    assert (await _ask(ws, 5, "alerts"))["result"]["alerts"][0]["off"] == []
+
+
+async def test_alerts_tab_saves_a_persons_settings_without_a_reload(hass, watch, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    entry, running = watch["entry"], watch["entry"].runtime_data
+    ann = (await _ask(ws, 1, "alerts"))["result"]["people"][0]
+    changes = {"quiet_start": "22:00:00", "quiet_end": "06:30:00", "quiet_mode": "none", "muted": ["Raccoon"],
+               "critical_volume": 3, "missing_alerts": False, "quiet_zones": ["zone.work", "nonsense"]}
+    assert (await _ask(ws, 2, "person/save", person_id=ann["id"], changes=changes, ring=False))["success"]
+    await hass.async_block_till_done()
+    assert entry.runtime_data is running  # in effect at once
+    stored = entry.options["people"][ann["id"]]
+    assert (stored["quiet_start"], stored["quiet_end"], stored["quiet_mode"], stored["muted"]) == (
+        "22:00:00", "06:30:00", "none", ["raccoon"])
+    assert (stored["critical_volume"], stored["missing_alerts"], stored["quiet_zones"]) == (1.0, False, ["zone.work"])
+    person = next(r for r in running.recipients if r.subentry_id == ann["id"])
+    assert person.muted == frozenset({"raccoon"}) and person.quiet_mode == "none"
+    assert running.person_critical_on(person) is False
+    after = (await _ask(ws, 3, "alerts"))["result"]["people"][0]
+    assert (after["ring"], after["quiet_start"], after["muted"]) == (False, "22:00:00", ["raccoon"])
+    # Half a time window, or something the page doesn't own: refused, nothing saved.
+    for n, bad in enumerate(({"quiet_end": None}, {"name": "Zed"}, {"notify_service": "mobile_app_nobody"}), 4):
+        reply = await _ask(ws, n, "person/save", person_id=ann["id"], changes=bad)
+        assert reply["success"] is False and reply["error"]["code"] == "invalid", bad
+    assert entry.options["people"][ann["id"]] == stored
+    # A new phone: their switch moves to it, so the integration reloads.
+    assert (await _ask(ws, 9, "person/save", person_id=ann["id"], changes={"notify_service": "mobile_app_bo"}))["success"]
+    await hass.async_block_till_done()
+    assert entry.options["people"][ann["id"]]["notify_service"] == "mobile_app_bo" and entry.runtime_data is not running
+
+
+async def test_alerts_tab_copies_one_persons_setup_to_another(hass, watch, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    entry = watch["entry"]
+    result = (await _ask(ws, 1, "alerts"))["result"]
+    (ann, bo), pets = result["people"], result["alerts"][0]
+    await _ask(ws, 2, "alerts/toggle", alert_id=pets["id"], person=ann["id"], on=False)
+    await _ask(ws, 3, "person/save", person_id=ann["id"], changes={"muted": ["raccoon"], "quiet_mode": "none"}, ring=False)
+    assert (await _ask(ws, 4, "person/copy", source=ann["id"], target=bo["id"]))["success"]
+    await hass.async_block_till_done()
+    result = (await _ask(ws, 5, "alerts"))["result"]
+    bo = result["people"][1]
+    assert (bo["name"], bo["notify_service"], bo["person"]) == ("Bo", "mobile_app_bo", "person.bo")  # still Bo
+    assert (bo["muted"], bo["quiet_mode"], bo["quiet_zones"], bo["missing_alerts"], bo["ring"]) == (
+        ["raccoon"], "none", ["zone.work"], True, False)
+    assert sorted(result["alerts"][0]["off"]) == sorted([ann["id"], bo["id"]])
+    assert entry.options["people"][bo["id"]]["name"] == "Bo"
+    same = await _ask(ws, 6, "person/copy", source=ann["id"], target=ann["id"])
+    assert same["success"] is False
+
+
+async def test_alerts_tab_needs_a_phone_to_add_a_person(hass, watch, hass_ws_client):
+    hass.states.async_set("person.cy", "home", {"friendly_name": "Cy"})
+    ws = await hass_ws_client(hass)
+    reply = await _ask(ws, 1, "person/add", person="person.cy")
+    assert reply["success"] is False and reply["error"]["code"] == "no_phone"
+    assert len(watch["entry"].options["people"]) == 2

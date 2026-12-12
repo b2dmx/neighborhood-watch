@@ -1,0 +1,599 @@
+// The sidebar page's Alerts tab: one line with the person (a circle that opens the list of
+// people), then Settings and Alerts. Settings is that person's own: their phone, whether
+// alerts can ring through silent mode, quiet places and hours. Alerts is the alert list:
+// what, where and how, with a switch for whether this person gets each one.
+
+const DOMAIN = "neighborhood_watch";
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const errText = (err) => err?.body?.message || err?.message || String(err);
+const BACK = "M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z";
+const CHECK = "M9,20.42L2.79,14.21L5.62,11.38L9,14.77L18.88,4.88L21.71,7.71L9,20.42Z";
+const PLUS = "M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z";
+const EVERY = "*";
+// How sure the AI has to be, as the same dots the notifications show.
+export const SURE = [
+  ["low", "●○○", "Any"],
+  ["medium", "●●○", "Fairly"],
+  ["high", "●●●", "Very"],
+];
+const GROUP_TITLES = { group: "Groups", animal: "Your animals", wildlife: "Wildlife", other: "Everything else" };
+const VIEW_KEY = "neighborhood-watch-alerts-view";
+
+export const STYLE = `
+  .al-top { display: flex; align-items: center; gap: 12px; margin: 0 4px 16px; position: relative; }
+  .who {
+    width: 48px; height: 48px; border-radius: 50%; border: 0; padding: 0; flex: none; cursor: pointer; overflow: hidden;
+    background: var(--nw-chip); color: var(--primary-text-color); font: inherit; font-size: 18px; font-weight: 500;
+    display: grid; place-items: center; box-shadow: 0 0 0 2px var(--card-background-color), 0 0 0 4px var(--nw-who, var(--nw-accent));
+  }
+  .who img, .who-menu img { width: 100%; height: 100%; object-fit: cover; }
+  .al-tabs { flex: 1; display: flex; border: 1px solid var(--nw-line); border-radius: 99px; overflow: hidden; min-width: 0; }
+  .al-tabs button {
+    flex: 1; font: inherit; font-size: 14px; font-weight: 500; min-height: 44px; border: 0; background: none;
+    color: inherit; cursor: pointer;
+  }
+  .al-tabs button + button { border-left: 1px solid var(--nw-line); }
+  .al-tabs button[aria-selected=true] { background: var(--nw-accent); color: var(--nw-on-accent); }
+  .who-menu {
+    position: absolute; top: 56px; left: 0; z-index: 3; min-width: 240px; max-width: calc(100vw - 48px);
+    background: var(--card-background-color); border: 1px solid var(--nw-line); border-radius: 16px; padding: 6px;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, .25);
+  }
+  .who-menu button {
+    display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 6px 10px; border: 0;
+    border-radius: 10px; background: none; font: inherit; font-size: 14px; color: inherit; text-align: left; cursor: pointer;
+  }
+  .who-menu button:hover, .who-menu button[aria-checked=true] { background: var(--nw-chip); }
+  .who-menu .pic {
+    width: 32px; height: 32px; border-radius: 50%; background: var(--nw-chip); overflow: hidden; flex: none;
+    display: grid; place-items: center; font-weight: 500;
+  }
+  .who-menu .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .who-menu hr { border: 0; border-top: 1px solid var(--nw-line); margin: 6px 4px; }
+  .who-menu .sub { color: var(--secondary-text-color); font-size: 13px; }
+  .al-row { display: flex; align-items: center; gap: 12px; padding: 0 16px 0 0; }
+  .al-row .item { flex: 1; min-width: 0; }
+  .al-row.plain { padding: 12px 16px; min-height: 64px; }
+  .al-row .text { flex: 1; min-width: 0; }
+  .al-row .name { font-weight: 500; overflow-wrap: anywhere; }
+  .al-row .sub { color: var(--secondary-text-color); font-size: 13px; overflow-wrap: anywhere; }
+  /* The switches' tap area: 46 px, though they draw at 26. */
+  .al-row .switch input, .al-edit .switch input, .al-set .switch input {
+    top: -10px; left: -10px; width: calc(100% + 20px); height: calc(100% + 20px);
+  }
+  #al-back { min-height: 44px; }
+  .rings { color: var(--nw-bad); }
+  .dots { letter-spacing: 2px; white-space: nowrap; }
+  .al-foot { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin: 0 4px 24px; }
+  .al-foot .left { margin-right: auto; }
+  .al-foot .btn, .al-edit .btn { min-height: 44px; }
+  .btn svg { width: 18px; height: 18px; fill: currentColor; }
+  .picks { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pick {
+    font: inherit; font-size: 14px; min-height: 40px; padding: 6px 14px; border-radius: 99px; cursor: pointer;
+    border: 1px solid var(--nw-line); background: none; color: inherit;
+  }
+  .pick[aria-pressed=true] { background: var(--nw-accent); color: var(--nw-on-accent); border-color: transparent; }
+  .al-edit .toggle, .al-set .toggle { font-size: 14px; }
+  .al-edit h4, .al-set h4 { font-size: 13px; font-weight: 500; color: var(--secondary-text-color); margin: 18px 0 8px; }
+  .al-edit h4:first-child { margin-top: 0; }
+  .al-edit .seg label, .al-set .seg label { min-height: 40px; display: inline-flex; align-items: center; gap: 6px; }
+  .al-set input[type=text], .al-set input[type=time], .al-set select {
+    font: inherit; font-size: 14px; color: var(--primary-text-color); background: var(--card-background-color);
+    border: 1px solid var(--nw-line); border-radius: 10px; padding: 8px 10px; min-height: 40px; max-width: 100%;
+  }
+  .al-set .toggle + .toggle, .al-set .toggle + .field, .al-set .field + .toggle, .al-set .field + .field {
+    margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--nw-line);
+  }
+  .field .label { display: block; font-size: 14px; color: var(--primary-text-color); margin-bottom: 8px; }
+  .field .group { gap: 8px; }
+  .al-toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 9; max-width: calc(100vw - 32px);
+    background: var(--primary-text-color); color: var(--primary-background-color); padding: 10px 16px;
+    border-radius: 12px; font-size: 14px; box-shadow: 0 6px 24px rgba(0, 0, 0, .3);
+  }
+`;
+
+const initial = (name) => (name || "?").trim().charAt(0).toUpperCase();
+const pic = (p) => (p.picture ? `<img alt="" src="${esc(p.picture)}">` : esc(initial(p.name)));
+const dotsOf = (sure) => (SURE.find(([k]) => k === sure) || SURE[1])[1];
+
+export class AlertsView {
+  constructor(panel, box) {
+    this.panel = panel;
+    this.box = box;
+    this.data = null;
+    this.editing = null; // the alert being made or changed
+    let kept = {};
+    try {
+      kept = JSON.parse(localStorage.getItem(VIEW_KEY) || "{}");
+    } catch (err) {
+      kept = {};
+    }
+    this.person = kept.person || null;
+    this.view = kept.view === "settings" ? "settings" : "alerts";
+    this._outside = (ev) => {
+      if (this.menuOpen && !ev.composedPath().some((n) => n?.classList?.contains?.("al-top"))) this._menu(false);
+    };
+    document.addEventListener("click", this._outside);
+  }
+
+  close() {
+    document.removeEventListener("click", this._outside);
+    clearTimeout(this._toastTimer);
+  }
+
+  get hass() {
+    return this.panel._hass;
+  }
+
+  get dirty() {
+    return Boolean(this.editing && JSON.stringify(this.editing.alert) !== this.editing.start);
+  }
+
+  async load(afterReload = false) {
+    // After a save that reloads the integration: wait for the new run to be back.
+    if (afterReload) await this.panel._loadRoster(true);
+    try {
+      this.data = await this.hass.callWS({ type: `${DOMAIN}/alerts` });
+    } catch (err) {
+      this.data = { loaded: false };
+    }
+    this.draw();
+  }
+
+  get who() {
+    const people = this.data?.people || [];
+    return people.find((p) => p.id === this.person) || people[0] || null;
+  }
+
+  _keep() {
+    try {
+      localStorage.setItem(VIEW_KEY, JSON.stringify({ person: this.person, view: this.view }));
+    } catch (err) {
+      // private browsing: the choice just isn't remembered
+    }
+  }
+
+  toast(text) {
+    this.box.querySelector(".al-toast")?.remove();
+    const el = document.createElement("div");
+    el.className = "al-toast";
+    el.setAttribute("role", "alert");
+    el.textContent = text;
+    this.box.append(el);
+    clearTimeout(this._toastTimer);
+    this._toastTimer = setTimeout(() => el.remove(), 6000);
+  }
+
+  // The person's own colour: the base colour Material You Utilities keeps for their Home
+  // Assistant user, then its colour for everyone; without it, the theme's colour.
+  _color(person) {
+    const states = this.hass.states;
+    const user = person?.person && states[person.person]?.attributes?.user_id;
+    const base = "input_text.material_you_base_color";
+    const color = (user && states[`${base}_${user}`]?.state) || states[base]?.state;
+    return typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color.trim()) ? color.trim() : "";
+  }
+
+  draw() {
+    const d = this.data;
+    if (!d) {
+      this.box.innerHTML = `<div class="card muted">Loading…</div>`;
+      return;
+    }
+    if (!d.loaded) {
+      this.box.innerHTML = `<div class="card muted">Neighborhood Watch isn't running.</div>`;
+      return;
+    }
+    // While an alert is open, the forms below the tab step aside.
+    for (let el = this.box.nextElementSibling; el; el = el.nextElementSibling) el.hidden = Boolean(this.editing);
+    if (this.editing) return this._drawEdit();
+    const who = this.who;
+    if (!who) {
+      this.box.innerHTML = `<style>${STYLE}</style><div class="al-top"></div>
+        <div class="card"><h3>Nobody gets alerts yet</h3>
+        <div class="hint">Pick who should get them. They need the Home Assistant app on their phone.</div>
+        <div class="picks" style="margin-top: 12px"></div></div>`;
+      const picks = this.box.querySelector(".picks");
+      for (const o of d.others) {
+        const b = document.createElement("button");
+        b.className = "pick";
+        b.textContent = o.name;
+        b.addEventListener("click", () => this._addPerson(o));
+        picks.append(b);
+      }
+      const other = document.createElement("button");
+      other.className = "pick";
+      other.textContent = "Someone else…";
+      other.addEventListener("click", () => this.panel._edit("people", null));
+      picks.append(other);
+      return;
+    }
+    this.person = who.id;
+    const color = this._color(who);
+    this.box.innerHTML = `<style>${STYLE}</style>
+      <div class="al-top"${color ? ` style="--nw-who: ${esc(color)}"` : ""}>
+        <button class="who" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(who.name)}. Change person">${pic(who)}</button>
+        <div class="al-tabs" role="tablist" aria-label="${esc(who.name)}">
+          <button role="tab" data-view="settings" aria-selected="${this.view === "settings"}">Settings</button>
+          <button role="tab" data-view="alerts" aria-selected="${this.view === "alerts"}">Alerts</button>
+        </div>
+        <div class="who-menu" role="menu" hidden></div>
+      </div>
+      <div class="al-body"></div>`;
+    this.box.querySelector(".who").addEventListener("click", () => this._menu(!this.menuOpen));
+    for (const b of this.box.querySelectorAll(".al-tabs button")) {
+      b.addEventListener("click", () => {
+        this.view = b.dataset.view;
+        this._keep();
+        this.draw();
+      });
+    }
+    this.menuOpen = false;
+    const body = this.box.querySelector(".al-body");
+    if (this.view === "settings") this._drawSettings(body, who);
+    else this._drawList(body, who);
+  }
+
+  // ---- the person circle's list ----
+
+  _menu(open, copying = false) {
+    const menu = this.box.querySelector(".who-menu");
+    const button = this.box.querySelector(".who");
+    if (!menu || !button) return;
+    this.menuOpen = open;
+    button.setAttribute("aria-expanded", String(open));
+    menu.hidden = !open;
+    if (!open) return;
+    const d = this.data;
+    const who = this.who;
+    const others = d.people.filter((p) => p.id !== who.id);
+    if (copying) {
+      menu.innerHTML = `<div class="sub" style="padding: 8px 10px">Copy ${esc(who.name)}'s setup to</div>${others
+        .map((p) => `<button role="menuitem" data-copy="${esc(p.id)}"><span class="pic">${pic(p)}</span><span class="name">${esc(p.name)}</span></button>`)
+        .join("")}`;
+    } else {
+      menu.innerHTML = `${d.people
+        .map((p) => `<button role="menuitemradio" aria-checked="${p.id === who.id}" data-person="${esc(p.id)}"><span class="pic"${this._color(p) ? ` style="box-shadow: 0 0 0 2px ${esc(this._color(p))}"` : ""}>${pic(p)}</span><span class="name">${esc(p.name)}</span></button>`)
+        .join("")}${d.others
+        .map((o, i) => `<button role="menuitem" data-other="${i}"><span class="pic">${pic(o)}</span><span class="name">${esc(o.name)}</span><span class="sub">Not set up</span></button>`)
+        .join("")}<hr>${others.length ? `<button role="menuitem" data-copying><span class="name">Copy ${esc(who.name)}'s setup to…</span></button>` : ""}
+        <button role="menuitem" data-new><span class="name">Add someone else…</span></button>`;
+    }
+    for (const b of menu.querySelectorAll("button")) {
+      b.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        if (b.dataset.person) {
+          this.person = b.dataset.person;
+          this._keep();
+          this.draw();
+        } else if (b.dataset.other !== undefined) {
+          this._menu(false);
+          this._addPerson(d.others[Number(b.dataset.other)]);
+        } else if (b.dataset.copy) {
+          this._menu(false);
+          this._copy(who, d.people.find((p) => p.id === b.dataset.copy));
+        } else if (b.dataset.new !== undefined) {
+          this._menu(false);
+          this.panel._edit("people", null);
+        } else {
+          this._menu(true, true);
+        }
+      });
+    }
+    menu.querySelector("button")?.focus();
+    menu.onkeydown = (ev) => {
+      if (ev.key === "Escape") {
+        this._menu(false);
+        button.focus();
+      }
+    };
+  }
+
+  async _addPerson(other) {
+    if (!confirm(`Send Neighborhood Watch alerts to ${other.name}'s phone?`)) return;
+    try {
+      const made = await this.hass.callWS({ type: `${DOMAIN}/person/add`, person: other.person });
+      this.person = made.id;
+      this._keep();
+      await this.load(true);
+    } catch (err) {
+      this.toast(errText(err));
+    }
+  }
+
+  async _copy(from, to) {
+    if (!to) return;
+    const question = `Copy ${from.name}'s setup to ${to.name}? ${to.name}'s alerts, quiet places and hours, sound and mutes are replaced.`;
+    if (!confirm(question)) return;
+    try {
+      await this.hass.callWS({ type: `${DOMAIN}/person/copy`, source: from.id, target: to.id });
+      await this.load();
+      this.toast(`Copied to ${to.name}.`);
+    } catch (err) {
+      this.toast(errText(err));
+    }
+  }
+
+  // ---- Alerts: the list ----
+
+  _where(alert) {
+    if ((alert.where || []).includes(EVERY)) return "All cameras";
+    const names = Object.fromEntries(this.data.cameras.map((c) => [c.slug, c.name]));
+    return alert.where.map((s) => names[s] || s).join(", ");
+  }
+
+  _drawList(body, who) {
+    const mine = this.data.alerts.filter((a) => !a.only?.length || a.only.includes(who.id));
+    const hidden = this.data.alerts.length - mine.length;
+    const on = mine.filter((a) => !a.off.includes(who.id));
+    const ringing = who.ring ? on.filter((a) => a.ring).length : 0;
+    const summary = `${on.length} of ${mine.length} ${mine.length === 1 ? "alert is" : "alerts are"} on for ${who.name}. ${
+      ringing ? `${ringing} can ring through silent mode.` : who.ring ? "None ring through silent mode." : "None ring: ringing is off in Settings."
+    }`;
+    body.innerHTML = `<p class="intro" style="margin-top: 0">${esc(summary)}</p>
+      <div class="card flush"><ul class="list"></ul></div>
+      ${hidden ? `<p class="hint" style="margin: -8px 4px 16px">${hidden} more ${hidden === 1 ? "alert is" : "alerts are"} only for other people.</p>` : ""}
+      <div class="al-foot"><button class="btn" id="al-new"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${PLUS}"/></svg>Create alert</button></div>`;
+    const list = body.querySelector(".list");
+    const missing = document.createElement("li");
+    missing.className = "al-row plain";
+    missing.innerHTML = `<span class="text"><div class="name">Missing mode</div>
+      <div class="sub">Any camera · <span class="rings">always rings</span> · while an animal is marked missing</div></span>
+      <label class="switch"><input type="checkbox" aria-label="${esc(who.name)} gets missing mode alerts" ${who.missing_alerts ? "checked" : ""}><span></span></label>`;
+    missing.querySelector("input").addEventListener("change", (ev) => this._savePerson(who, { missing_alerts: ev.target.checked }));
+    list.append(missing);
+    for (const alert of mine) {
+      const li = document.createElement("li");
+      li.className = "al-row";
+      const sure = alert.what.every((t) => t === "motion") ? "" : ` · <span class="dots" aria-label="${esc((SURE.find(([k]) => k === alert.sure) || SURE[1])[2])}">${dotsOf(alert.sure)}</span>`;
+      const except = alert.except?.length ? ` · except ${esc(alert.except.map((n) => n.replace(/\b\w/g, (c) => c.toUpperCase())).join(", "))}` : "";
+      li.innerHTML = `<button class="item" aria-label="Change the ${esc(alert.label)} alert">
+          <span class="text"><div class="name">${esc(alert.label)}</div>
+          <div class="sub">${esc(this._where(alert))}${sure} · ${alert.ring ? `<span class="rings">rings</span>` : "normal"} · ${alert.every ? "every time" : "once per visit"}${except}</div></span></button>
+        <label class="switch"><input type="checkbox" aria-label="${esc(who.name)} gets the ${esc(alert.label)} alert" ${alert.off.includes(who.id) ? "" : "checked"}><span></span></label>`;
+      li.querySelector(".item").addEventListener("click", () => this._edit(alert));
+      li.querySelector("input").addEventListener("change", async (ev) => {
+        const input = ev.target;
+        try {
+          await this.hass.callWS({ type: `${DOMAIN}/alerts/toggle`, alert_id: alert.id, person: who.id, on: input.checked });
+          alert.off = input.checked ? alert.off.filter((p) => p !== who.id) : [...alert.off, who.id];
+          this.draw();
+        } catch (err) {
+          input.checked = !input.checked;
+          this.toast(errText(err));
+        }
+      });
+      list.append(li);
+    }
+    body.querySelector("#al-new").addEventListener("click", () => this._edit(null));
+  }
+
+  // ---- Create alert / change one ----
+
+  _edit(alert) {
+    const fresh = { what: [], where: [EVERY], ring: false, sure: "medium", every: false, except: [], only: [] };
+    const copy = alert
+      ? { id: alert.id, what: [...alert.what], where: [...alert.where], ring: alert.ring, sure: alert.sure, every: alert.every, except: [...(alert.except || [])], only: [...(alert.only || [])] }
+      : fresh;
+    this.editing = { alert: copy, isNew: !alert, label: alert?.label, start: JSON.stringify(copy) };
+    this.draw();
+  }
+
+  _drawEdit() {
+    const d = this.data;
+    const a = this.editing.alert;
+    const groups = ["group", "animal", "wildlife", "other"];
+    const anything = a.what.includes(EVERY);
+    const whatHtml = groups
+      .map((g) => {
+        // With "Anything at all" picked the single names are listed once, under Except.
+        const items = d.what.filter((w) => w.group === g && (!anything || g === "group"));
+        if (!items.length) return "";
+        return `<div class="sub muted" style="font-size: 13px; margin: 10px 0 6px">${GROUP_TITLES[g]}</div><div class="picks">${items
+          .map((w) => `<button class="pick" data-what="${esc(w.token)}" aria-pressed="${a.what.includes(w.token)}">${esc(w.label)}${w.pest ? " (pest)" : ""}</button>`)
+          .join("")}</div>`;
+      })
+      .join("");
+    const all = a.where.includes(EVERY);
+    const exceptNames = d.what.filter((w) => w.group !== "group");
+    const onlyMotion = a.what.length > 0 && a.what.every((t) => t === "motion");
+    this.box.innerHTML = `<style>${STYLE}</style>
+      <div class="back"><button id="al-back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${BACK}"/></svg>Alerts</button></div>
+      <h2 tabindex="-1" style="margin: 0 4px 12px">${this.editing.isNew ? "Create alert" : esc(this.editing.label)}</h2>
+      <div class="card al-edit">
+        <h4>1. What (pick one or more)</h4>${whatHtml}
+        ${anything ? `<div class="sub muted" style="font-size: 13px; margin: 10px 0 6px">Except (optional)</div><div class="picks">${exceptNames
+          .map((w) => `<button class="pick" data-except="${esc(w.label.toLowerCase())}" aria-pressed="${a.except.includes(w.label.toLowerCase())}">${esc(w.label)}</button>`)
+          .join("")}</div>` : ""}
+        <h4>2. Where</h4>
+        <div class="picks"><button class="pick" data-where="${EVERY}" aria-pressed="${all}">All cameras</button>${d.cameras
+          .map((c) => `<button class="pick" data-where="${esc(c.slug)}" aria-pressed="${!all && a.where.includes(c.slug)}">${esc(c.name)}</button>`)
+          .join("")}</div>
+        <h4>3. How</h4>
+        <div class="toggle"><span class="text"><div>Ring through silent mode</div>
+          <div class="hint">On: it ignores the phone's silent mode and Focus. Off: it respects them, as a normal alert.</div></span>
+          <label class="switch"><input type="checkbox" id="al-ring" aria-label="Ring through silent mode" ${a.ring ? "checked" : ""}><span></span></label></div>
+        ${onlyMotion ? "" : `<div class="row" style="margin-top: 16px"><span class="label" id="al-sure-l">How sure</span>
+          <div class="seg" role="radiogroup" aria-labelledby="al-sure-l">${SURE.map(
+            ([k, dots, text]) => `<label><input type="radio" name="al-sure" value="${k}" ${a.sure === k ? "checked" : ""}><span class="dots" aria-hidden="true">${dots}</span>${text}</label>`
+          ).join("")}</div></div>`}
+        <div class="row"><span class="label" id="al-rep-l">Repeat</span>
+          <div class="seg" role="radiogroup" aria-labelledby="al-rep-l">
+            <label><input type="radio" name="al-every" value="1" ${a.every ? "checked" : ""}>Every time</label>
+            <label><input type="radio" name="al-every" value="" ${a.every ? "" : "checked"}>Once per visit</label></div></div>
+        <div class="hint">Once per visit: later sightings in the same visit update the alert without a sound. How long a visit lasts is each camera's Cooldown.</div>
+        <h4>Who gets it</h4>
+        <div class="seg" role="radiogroup" aria-label="Who gets it">
+          <label><input type="radio" name="al-only" value="" ${a.only.length ? "" : "checked"}>Everyone</label>
+          <label><input type="radio" name="al-only" value="1" ${a.only.length ? "checked" : ""}>Only…</label></div>
+        ${a.only.length ? `<div class="picks" style="margin-top: 10px">${d.people
+          .map((p) => `<button class="pick" data-only="${esc(p.id)}" aria-pressed="${a.only.includes(p.id)}">${esc(p.name)}</button>`)
+          .join("")}</div>` : ""}
+      </div>
+      <div class="al-foot">
+        ${this.editing.isNew ? "" : `<button class="btn danger left" id="al-delete">Delete</button>`}
+        <button class="btn quiet" id="al-cancel">Cancel</button>
+        <button class="btn" id="al-save"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${CHECK}"/></svg>Save</button>
+      </div>`;
+    const toggle = (list, value) => (list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
+    const redraw = (focus) => {
+      this._drawEdit();
+      if (focus) this.box.querySelector(focus)?.focus();
+    };
+    for (const b of this.box.querySelectorAll("[data-what]")) {
+      b.addEventListener("click", () => {
+        const t = b.dataset.what;
+        a.what = t === EVERY ? (anything ? [] : [EVERY]) : toggle(a.what.filter((x) => x !== EVERY), t);
+        if (!a.what.includes(EVERY)) a.except = [];
+        redraw(`[data-what="${CSS.escape(t)}"]`);
+      });
+    }
+    for (const b of this.box.querySelectorAll("[data-except]")) {
+      b.addEventListener("click", () => {
+        a.except = toggle(a.except, b.dataset.except);
+        redraw(`[data-except="${CSS.escape(b.dataset.except)}"]`);
+      });
+    }
+    for (const b of this.box.querySelectorAll("[data-where]")) {
+      b.addEventListener("click", () => {
+        const s = b.dataset.where;
+        a.where = s === EVERY ? (all ? [] : [EVERY]) : toggle(a.where.filter((x) => x !== EVERY), s);
+        redraw(`[data-where="${CSS.escape(s)}"]`);
+      });
+    }
+    for (const b of this.box.querySelectorAll("[data-only]")) {
+      b.addEventListener("click", () => {
+        const next = toggle(a.only, b.dataset.only);
+        if (!next.length) return; // "Only…" with nobody would be an alert for no one
+        a.only = next;
+        redraw(`[data-only="${CSS.escape(b.dataset.only)}"]`);
+      });
+    }
+    this.box.querySelector("#al-ring").addEventListener("change", (ev) => (a.ring = ev.target.checked));
+    for (const r of this.box.querySelectorAll("[name=al-sure]")) r.addEventListener("change", () => (a.sure = r.value));
+    for (const r of this.box.querySelectorAll("[name=al-every]")) r.addEventListener("change", () => (a.every = Boolean(r.value)));
+    for (const r of this.box.querySelectorAll("[name=al-only]")) {
+      r.addEventListener("change", () => {
+        a.only = r.value ? [this.who?.id].filter(Boolean) : [];
+        redraw(`[name=al-only][value="${r.value}"]`);
+      });
+    }
+    const leave = () => {
+      this.editing = null;
+      this.draw();
+    };
+    const cancel = () => {
+      if (!this.dirty || confirm("Leave without saving? Your changes here will be lost.")) leave();
+    };
+    this.box.querySelector("#al-back").addEventListener("click", cancel);
+    this.box.querySelector("#al-cancel").addEventListener("click", cancel);
+    this.box.querySelector("#al-delete")?.addEventListener("click", async (ev) => {
+      if (!confirm(`Delete the ${this.editing.label} alert? Nobody gets it any more.`)) return;
+      ev.target.disabled = true;
+      try {
+        await this.hass.callWS({ type: `${DOMAIN}/alerts/delete`, alert_id: a.id });
+        this.editing = null;
+        await this.load(true);
+      } catch (err) {
+        ev.target.disabled = false;
+        this.toast(errText(err));
+      }
+    });
+    const save = this.box.querySelector("#al-save");
+    save.addEventListener("click", async () => {
+      if (!a.what.length) return this.toast("Pick what the alert is for.");
+      if (!a.where.length) return this.toast("Pick at least one camera.");
+      save.disabled = true;
+      try {
+        await this.hass.callWS({ type: `${DOMAIN}/alerts/save`, alert: a });
+        this.editing = null;
+        await this.load(true);
+      } catch (err) {
+        save.disabled = false;
+        this.toast(errText(err));
+      }
+    });
+  }
+
+  // ---- Settings: one person's own ----
+
+  async _savePerson(who, changes, ring) {
+    try {
+      const msg = { type: `${DOMAIN}/person/save`, person_id: who.id, changes };
+      if (ring !== undefined) msg.ring = ring;
+      await this.hass.callWS(msg);
+      Object.assign(who, changes);
+      if (ring !== undefined) who.ring = ring;
+      if ("notify_service" in changes) return this.load(true); // their switch moves to the new phone
+      this.draw();
+    } catch (err) {
+      this.toast(errText(err));
+      this.draw(); // back to what is saved
+    }
+  }
+
+  _drawSettings(body, who) {
+    const d = this.data;
+    const subjects = d.what.filter((w) => w.group !== "group");
+    const phones = d.phones.some((p) => p.service === who.notify_service) ? d.phones : [{ service: who.notify_service, name: who.notify_service }, ...d.phones];
+    body.innerHTML = `<div class="card al-set">
+        <div class="field"><label class="label" for="al-phone">Alerts go to</label>
+          <select id="al-phone">${phones.map((p) => `<option value="${esc(p.service)}" ${p.service === who.notify_service ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></div>
+        <div class="toggle"><span class="text"><div>Alerts can ring through silent mode</div>
+          <div class="hint">Off: every alert respects ${esc(who.name)}'s silent mode and arrives as a normal one.</div></span>
+          <label class="switch"><input type="checkbox" id="al-ringer" aria-label="Alerts can ring through silent mode" ${who.ring ? "checked" : ""}><span></span></label></div>
+        <div class="field"><span class="label">Ring sound and volume</span>
+          <div class="group"><input type="text" id="al-sound" aria-label="Ring sound (iPhone)" value="${esc(who.critical_sound)}" size="14">
+          <input type="range" id="al-volume" aria-label="Ring volume" min="0.1" max="1" step="0.1" value="${Number(who.critical_volume) || 0.7}">
+          <span id="al-volume-out" class="muted">${Math.round((Number(who.critical_volume) || 0.7) * 100)}%</span></div>
+          <div class="hint">The sound is a file name from the iPhone app, or default; Android ignores it. Missing mode always rings at full volume.</div></div>
+        <div class="toggle"><span class="text"><div>Gets missing mode alerts</div>
+          <div class="hint">While an animal is marked missing, every possible sighting rings for ${esc(who.name)}.</div></span>
+          <label class="switch"><input type="checkbox" id="al-missing" aria-label="Gets missing mode alerts" ${who.missing_alerts ? "checked" : ""}><span></span></label></div>
+        <div class="field"><span class="label">Never alert ${esc(who.name)} about</span>
+          <div class="picks">${subjects.map((w) => `<button class="pick" data-mute="${esc(w.label.toLowerCase())}" aria-pressed="${who.muted.includes(w.label.toLowerCase())}">${esc(w.label)}</button>`).join("")}</div>
+          <div class="hint">Whatever the alerts say. Missing mode alerts still arrive.</div></div>
+      </div>
+      <h3 style="margin: 0 4px 12px">Quiet</h3>
+      <div class="card al-set">
+        <div class="field"><span class="label">Quiet places</span>
+          ${who.person
+            ? `<div class="picks">${d.zones.map((z) => `<button class="pick" data-zone="${esc(z.zone)}" aria-pressed="${who.quiet_zones.includes(z.zone)}">${esc(z.name)}</button>`).join("")}</div>`
+            : `<div class="hint" style="margin: 0">Needs a Home Assistant person for ${esc(who.name)}: set it under More below.</div>`}</div>
+        <div class="field"><span class="label">Quiet hours</span>
+          <div class="group"><input type="time" id="al-start" aria-label="Quiet hours start" value="${esc((who.quiet_start || "").slice(0, 5))}">
+          <span>to</span><input type="time" id="al-end" aria-label="Quiet hours end" value="${esc((who.quiet_end || "").slice(0, 5))}">
+          ${who.quiet_start ? `<button class="btn quiet" id="al-clear">Clear</button>` : ""}</div></div>
+        <div class="field"><span class="label" id="al-mode-l">In a quiet place or during quiet hours</span>
+          <div class="seg" role="radiogroup" aria-labelledby="al-mode-l">
+            <label><input type="radio" name="al-mode" value="normal" ${who.quiet_mode === "none" ? "" : "checked"}>Nothing rings</label>
+            <label><input type="radio" name="al-mode" value="none" ${who.quiet_mode === "none" ? "checked" : ""}>No alerts at all</label></div>
+          <div class="hint">Nothing rings: alerts that would ring arrive as normal ones. Missing mode alerts always arrive, as normal ones.</div></div>
+      </div>
+      <div class="al-foot"><button class="btn quiet" id="al-more">Name, person or remove</button></div>`;
+    const $ = (id) => body.querySelector(`#${id}`);
+    $("al-phone").addEventListener("change", (ev) => this._savePerson(who, { notify_service: ev.target.value }));
+    $("al-ringer").addEventListener("change", (ev) => this._savePerson(who, {}, ev.target.checked));
+    $("al-missing").addEventListener("change", (ev) => this._savePerson(who, { missing_alerts: ev.target.checked }));
+    $("al-sound").addEventListener("change", (ev) => this._savePerson(who, { critical_sound: ev.target.value.trim() || "default" }));
+    $("al-volume").addEventListener("input", (ev) => ($("al-volume-out").textContent = `${Math.round(Number(ev.target.value) * 100)}%`));
+    $("al-volume").addEventListener("change", (ev) => this._savePerson(who, { critical_volume: Number(ev.target.value) }));
+    const toggle = (list, value) => (list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
+    for (const b of body.querySelectorAll("[data-mute]")) b.addEventListener("click", () => this._savePerson(who, { muted: toggle(who.muted, b.dataset.mute) }));
+    for (const b of body.querySelectorAll("[data-zone]")) b.addEventListener("click", () => this._savePerson(who, { quiet_zones: toggle(who.quiet_zones, b.dataset.zone) }));
+    const hours = () => {
+      const start = $("al-start").value;
+      const end = $("al-end").value;
+      if (!start || !end) return; // saved once both are in
+      if (start === end) return this.toast("Quiet hours need different start and end times.");
+      this._savePerson(who, { quiet_start: `${start}:00`, quiet_end: `${end}:00` });
+    };
+    $("al-start").addEventListener("change", hours);
+    $("al-end").addEventListener("change", hours);
+    $("al-clear")?.addEventListener("click", () => this._savePerson(who, { quiet_start: null, quiet_end: null }));
+    for (const r of body.querySelectorAll("[name=al-mode]")) r.addEventListener("change", () => this._savePerson(who, { quiet_mode: r.value }));
+    $("al-more").addEventListener("click", () => this.panel._edit("people", { id: who.id, name: who.name }));
+  }
+}
