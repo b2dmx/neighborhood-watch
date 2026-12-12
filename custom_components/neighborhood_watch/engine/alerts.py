@@ -183,10 +183,10 @@ class AlertsMixin:
 
     def _quiet(self, person: RecipientConfig) -> bool:
         """In one of the person's quiet zones (work) or inside their quiet hours."""
-        if person.quiet_start and person.quiet_end:
-            start = dt_util.parse_time(person.quiet_start)
-            end = dt_util.parse_time(person.quiet_end)
-            if start and end and start != end and logic.in_time_window(dt_util.now().time(), start, end):
+        now = dt_util.now().time()
+        for window in person.quiet_times:
+            start, end = (dt_util.parse_time(t) for t in window)
+            if start and end and start != end and logic.in_time_window(now, start, end):
                 return True
         if not person.person or not person.quiet_zones:
             return False

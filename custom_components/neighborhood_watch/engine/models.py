@@ -45,6 +45,7 @@ class RecipientConfig:
     quiet_mode: str = QUIET_NORMAL
     quiet_start: str | None = None
     quiet_end: str | None = None
+    quiet_times: tuple[tuple[str, str], ...] = ()  # every quiet-hours window
 
     @property
     def switch_key(self) -> str:

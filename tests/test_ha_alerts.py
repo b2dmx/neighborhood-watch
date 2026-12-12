@@ -291,3 +291,15 @@ async def test_pests_and_wildlife_without_pages(hass, watch, freezer):
     assert kinds["Groundhog"]["pest"] is False
     assert len(to(watch["sent"], "bo")) == 3  # the opossum at the yard too; a groundhog never alerts
     assert hass.states.get("sensor.opossum_last_seen") is None
+
+
+async def test_any_of_a_persons_quiet_hours_counts(hass, watch, freezer):
+    w = watch["entry"].runtime_data
+    quiet = {"quiet_times": [["01:00:00", "02:00:00"], ["21:30:00", "22:30:00"]], "quiet_mode": "none"}
+    w.async_update_person(person(watch, "Bo"), quiet)  # it is 22:00: inside the second window
+    watch["ai"].say(FIRST, "Milo|high|na|na|", "Milo|high|na|na|")
+    await trigger(hass, "yard")
+    assert to(watch["sent"], "bo") == [] and len(to(watch["sent"], "dee")) == 1
+    await later(freezer, 45)  # 22:45: outside both
+    await trigger(hass, "yard")
+    assert len(to(watch["sent"], "bo")) == 1

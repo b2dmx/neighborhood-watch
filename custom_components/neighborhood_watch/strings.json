@@ -421,7 +421,7 @@
             "data_description": {
               "quiet_zones": "Zones (like work) where the setting below applies. Needs Their Home Assistant person above.",
               "quiet_start": "Optional: a daily window, like overnight.",
-              "quiet_end": "Leave both empty for no quiet hours.",
+              "quiet_end": "Leave both empty for no quiet hours. More windows can be added on the sidebar page's Alerts tab.",
               "quiet_mode": "Missing-mode alerts always arrive, at most as normal ones."
             }
           }

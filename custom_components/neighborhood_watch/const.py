@@ -239,6 +239,7 @@ CONF_MUTED = "muted"  # names this person never hears about (missing mode still 
 CONF_QUIET_MODE = "quiet_mode"  # in a quiet zone or quiet hours: critical → normal, or none
 CONF_QUIET_START = "quiet_start"
 CONF_QUIET_END = "quiet_end"
+CONF_QUIET_TIMES = "quiet_times"  # [[start, end], ...]: every quiet-hours window; the first is also quiet_start/_end
 QUIET_NORMAL = "normal"
 QUIET_NONE = "none"
 

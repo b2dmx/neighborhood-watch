@@ -38,6 +38,7 @@ from .const import (
     CONF_QUIET_END,
     CONF_QUIET_MODE,
     CONF_QUIET_START,
+    CONF_QUIET_TIMES,
     CONF_QUIET_ZONES,
     CONF_SECOND_OPINION,
     DOMAIN,
@@ -216,19 +217,42 @@ def _person_changes(changes: dict[str, Any], stored: dict[str, Any], services: l
             value = [str(z) for z in value or [] if str(z).startswith("zone.")]
         elif key in (CONF_QUIET_START, CONF_QUIET_END):
             value = str(value).strip() if value else None
+        elif key == CONF_QUIET_TIMES:
+            value = _quiet_times(value)
         elif key == CONF_QUIET_MODE:
             if value not in (QUIET_NORMAL, QUIET_NONE):
                 raise ValueError("Unknown quiet setting.")
         else:
             raise ValueError(f"{key} can't be changed here.")
         out[key] = value
+    if CONF_QUIET_TIMES in out:
+        # The first window is also kept where Configure's own form reads it.
+        first = out[CONF_QUIET_TIMES][0] if out[CONF_QUIET_TIMES] else [None, None]
+        out[CONF_QUIET_START], out[CONF_QUIET_END] = first
+    elif CONF_QUIET_START in out or CONF_QUIET_END in out:
+        pair = [{**stored, **out}.get(CONF_QUIET_START), {**stored, **out}.get(CONF_QUIET_END)]
+        more = list(stored.get(CONF_QUIET_TIMES) or [])[1:]
+        out[CONF_QUIET_TIMES] = _quiet_times(([pair] if any(pair) else []) + more)
     merged = {**stored, **out}
-    start, end = merged.get(CONF_QUIET_START), merged.get(CONF_QUIET_END)
-    if bool(start) != bool(end) or (start and start == end):
-        raise ValueError("Quiet hours need a start and an end, at different times.")
     if merged.get(CONF_QUIET_ZONES) and not merged.get(CONF_PERSON):
         raise ValueError("Quiet places go by where their Home Assistant person is: none is set for them.")
     return out
+
+
+def _quiet_times(value: Any) -> list[list[str]]:
+    """Quiet-hours windows as stored: [[start, end], ...], each once, in time order."""
+    from homeassistant.util import dt as dt_util  # noqa: PLC0415
+
+    windows: list[list[str]] = []
+    for window in value or []:
+        pair = [window.get("start"), window.get("end")] if isinstance(window, dict) else list(window)
+        times = [dt_util.parse_time(str(t)) if t else None for t in pair]
+        if len(times) != 2 or None in times or times[0] == times[1]:
+            raise ValueError("Quiet hours need a start and an end, at different times.")
+        stored = [t.strftime("%H:%M:%S") for t in times]
+        if stored not in windows:
+            windows.append(stored)
+    return sorted(windows)
 
 
 def _picture(hass: HomeAssistant, person: str | None) -> str | None:
@@ -287,6 +311,7 @@ def ws_alerts(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
                     CONF_QUIET_ZONES: r.quiet_zones,
                     CONF_QUIET_START: r.quiet_start,
                     CONF_QUIET_END: r.quiet_end,
+                    CONF_QUIET_TIMES: [list(w) for w in r.quiet_times],
                     CONF_QUIET_MODE: (stored.get(r.subentry_id) or {}).get(CONF_QUIET_MODE) or QUIET_NORMAL,
                 }
                 for r in sorted(watch.recipients, key=lambda r: r.name.lower())
@@ -404,7 +429,7 @@ async def ws_person_save(hass: HomeAssistant, connection: websocket_api.ActiveCo
 # What "Copy to" carries over: everything about alerts, nothing about who or which phone.
 COPIED = (
     CONF_CRITICAL_SOUND, CONF_CRITICAL_VOLUME, CONF_MISSING_ALERTS, CONF_MUTED,
-    CONF_QUIET_ZONES, CONF_QUIET_START, CONF_QUIET_END, CONF_QUIET_MODE,
+    CONF_QUIET_ZONES, CONF_QUIET_START, CONF_QUIET_END, CONF_QUIET_TIMES, CONF_QUIET_MODE,
 )
 
 

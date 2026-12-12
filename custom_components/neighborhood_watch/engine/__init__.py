@@ -55,6 +55,7 @@ from ..const import (
     CONF_QUIET_END,
     CONF_QUIET_MODE,
     CONF_QUIET_START,
+    CONF_QUIET_TIMES,
     CONF_QUIET_ZONES,
     EVENT_ACTION,
     QUIET_NORMAL,
@@ -220,7 +221,11 @@ class WatchEngine(ChecksMixin, AiMixin, LocalMixin, ReviewMixin, AlertsMixin, Ph
 
     @staticmethod
     def _recipient(pid: str, d: Mapping[str, Any]) -> RecipientConfig:
+        # Before 0.44 a person had one quiet-hours window.
+        one = [[d.get(CONF_QUIET_START), d.get(CONF_QUIET_END)]]
+        times = tuple((str(s), str(e)) for s, e in d.get(CONF_QUIET_TIMES, one) if s and e)
         return RecipientConfig(
+            quiet_times=times,
             subentry_id=pid,
             name=d[CONF_NAME],
             person=d.get(CONF_PERSON) or None,

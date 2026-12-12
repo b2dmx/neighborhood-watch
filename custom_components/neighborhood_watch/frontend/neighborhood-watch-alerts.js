@@ -87,6 +87,8 @@ export const STYLE = `
   }
   .field .label { display: block; font-size: 14px; color: var(--primary-text-color); margin-bottom: 8px; }
   .field .group { gap: 8px; }
+  .hours { display: grid; gap: 10px; }
+  .hours .btn { min-height: 40px; }
   .al-toast {
     position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 9; max-width: calc(100vw - 32px);
     background: var(--primary-text-color); color: var(--primary-background-color); padding: 10px 16px;
@@ -527,6 +529,7 @@ export class AlertsView {
       Object.assign(who, changes);
       if (ring !== undefined) who.ring = ring;
       if ("notify_service" in changes) return this.load(true); // their switch moves to the new phone
+      if ("quiet_times" in changes) return this.load(); // as stored: in time order, each once
       this.draw();
     } catch (err) {
       this.toast(errText(err));
@@ -537,6 +540,7 @@ export class AlertsView {
   _drawSettings(body, who) {
     const d = this.data;
     const subjects = d.what.filter((w) => w.group !== "group");
+    const hoursRows = [...(who.quiet_times || []), ...(this._newHours?.person === who.id ? this._newHours.rows : [])];
     const phones = d.phones.some((p) => p.service === who.notify_service) ? d.phones : [{ service: who.notify_service, name: who.notify_service }, ...d.phones];
     body.innerHTML = `<div class="card al-set">
         <div class="field"><label class="label" for="al-phone">Alerts go to</label>
@@ -563,9 +567,13 @@ export class AlertsView {
             ? `<div class="picks">${d.zones.map((z) => `<button class="pick" data-zone="${esc(z.zone)}" aria-pressed="${who.quiet_zones.includes(z.zone)}">${esc(z.name)}</button>`).join("")}</div>`
             : `<div class="hint" style="margin: 0">Needs a Home Assistant person for ${esc(who.name)}: set it under More below.</div>`}</div>
         <div class="field"><span class="label">Quiet hours</span>
-          <div class="group"><input type="time" id="al-start" aria-label="Quiet hours start" value="${esc((who.quiet_start || "").slice(0, 5))}">
-          <span>to</span><input type="time" id="al-end" aria-label="Quiet hours end" value="${esc((who.quiet_end || "").slice(0, 5))}">
-          ${who.quiet_start ? `<button class="btn quiet" id="al-clear">Clear</button>` : ""}</div></div>
+          <div class="hours">${hoursRows
+            .map(([start, end], i) => `<div class="group" data-hours="${i}">
+              <input type="time" data-part="0" aria-label="Quiet hours ${i + 1} start" value="${esc((start || "").slice(0, 5))}">
+              <span>to</span><input type="time" data-part="1" aria-label="Quiet hours ${i + 1} end" value="${esc((end || "").slice(0, 5))}">
+              <button class="btn quiet" data-drop="${i}" aria-label="Remove quiet hours ${i + 1}">Remove</button></div>`)
+            .join("")}</div>
+          <button class="btn quiet" id="al-add-hours" style="margin-top: 10px">Add quiet hours</button></div>
         <div class="field"><span class="label" id="al-mode-l">In a quiet place or during quiet hours</span>
           <div class="seg" role="radiogroup" aria-labelledby="al-mode-l">
             <label><input type="radio" name="al-mode" value="normal" ${who.quiet_mode === "none" ? "" : "checked"}>Nothing rings</label>
@@ -583,16 +591,31 @@ export class AlertsView {
     const toggle = (list, value) => (list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
     for (const b of body.querySelectorAll("[data-mute]")) b.addEventListener("click", () => this._savePerson(who, { muted: toggle(who.muted, b.dataset.mute) }));
     for (const b of body.querySelectorAll("[data-zone]")) b.addEventListener("click", () => this._savePerson(who, { quiet_zones: toggle(who.quiet_zones, b.dataset.zone) }));
-    const hours = () => {
-      const start = $("al-start").value;
-      const end = $("al-end").value;
-      if (!start || !end) return; // saved once both are in
-      if (start === end) return this.toast("Quiet hours need different start and end times.");
-      this._savePerson(who, { quiet_start: `${start}:00`, quiet_end: `${end}:00` });
+    // Windows with both times in are saved; one still being typed waits on the page.
+    const saveHours = (rows) => {
+      const full = rows.filter(([s, e]) => s && e);
+      if (full.some(([s, e]) => s === e)) return this.toast("Quiet hours need different start and end times.");
+      this._newHours = rows.filter(([s, e]) => !(s && e)).length ? { person: who.id, rows: rows.filter(([s, e]) => !(s && e)) } : null;
+      this._savePerson(who, { quiet_times: full.map(([s, e]) => [s.length === 5 ? `${s}:00` : s, e.length === 5 ? `${e}:00` : e]) });
     };
-    $("al-start").addEventListener("change", hours);
-    $("al-end").addEventListener("change", hours);
-    $("al-clear")?.addEventListener("click", () => this._savePerson(who, { quiet_start: null, quiet_end: null }));
+    const readHours = () => [...body.querySelectorAll("[data-hours]")].map((row) => [...row.querySelectorAll("input")].map((i) => i.value));
+    for (const input of body.querySelectorAll("[data-hours] input")) {
+      input.addEventListener("change", () => {
+        const rows = readHours();
+        const mine = rows[Number(input.closest("[data-hours]").dataset.hours)];
+        if (mine[0] && mine[1]) saveHours(rows); // saved once both are in
+      });
+    }
+    for (const b of body.querySelectorAll("[data-drop]")) {
+      b.addEventListener("click", () => saveHours(readHours().filter((_r, i) => i !== Number(b.dataset.drop))));
+    }
+    $("al-add-hours").addEventListener("click", () => {
+      const waiting = this._newHours?.person === who.id ? this._newHours.rows : [];
+      this._newHours = { person: who.id, rows: [...waiting, ["", ""]] };
+      this.draw();
+      const rows = this.box.querySelectorAll("[data-hours]");
+      rows[rows.length - 1]?.querySelector("input")?.focus();
+    });
     for (const r of body.querySelectorAll("[name=al-mode]")) r.addEventListener("change", () => this._savePerson(who, { quiet_mode: r.value }));
     $("al-more").addEventListener("click", () => this.panel._edit("people", { id: who.id, name: who.name }));
   }

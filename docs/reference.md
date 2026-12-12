@@ -193,7 +193,7 @@ A new alert is for everyone; **Only…** makes it for the people you pick. Tap a
 
 A new setup starts with: any pet, pests (every time), unknown animals and other wildlife, at every camera, none ringing. An older setup's alerts are carried over as they were (an alert whose switch was off is kept, off for everyone).
 
-**Settings** is that person's own: the phone alerts go to; **Alerts can ring through silent mode** (off: all of theirs arrive as normal ones); ring sound and volume; whether they get missing-mode alerts; **Never alert them about**; **Quiet places** (zones like work) and **Quiet hours**, and whether nothing rings there or no alerts arrive at all. The circle's list also has **Copy <name>'s setup to…**, which gives another person the same alerts and settings (not the name or phone).
+**Settings** is that person's own: the phone alerts go to; **Alerts can ring through silent mode** (off: all of theirs arrive as normal ones); ring sound and volume; whether they get missing-mode alerts; **Never alert them about**; **Quiet places** (zones like work) and **Quiet hours** (as many windows as you like: **Add quiet hours**), and whether nothing rings there or no alerts arrive at all. The circle's list also has **Copy <name>'s setup to…**, which gives another person the same alerts and settings (not the name or phone).
 
 Every alert is also a switch on the Neighborhood Watch device ("Pests alert (rings)"), so you can put one on a dashboard or in an automation; the card's **Alerts that ring** section shows the ringing ones. On an iPhone, allow Critical Alerts for the Home Assistant app in iOS Settings → Notifications.
 

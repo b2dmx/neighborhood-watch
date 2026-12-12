@@ -280,3 +280,24 @@ async def test_alerts_tab_needs_a_phone_to_add_a_person(hass, watch, hass_ws_cli
     reply = await _ask(ws, 1, "person/add", person="person.cy")
     assert reply["success"] is False and reply["error"]["code"] == "no_phone"
     assert len(watch["entry"].options["people"]) == 2
+
+
+async def test_alerts_tab_saves_any_number_of_quiet_hours(hass, watch, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    entry = watch["entry"]
+    bo = (await _ask(ws, 1, "alerts"))["result"]["people"][1]
+    assert bo["quiet_times"] == []
+    times = [{"start": "22:00", "end": "06:30"}, ["12:00:00", "13:00:00"], ["12:00", "13:00"], ["01:00", "02:00"]]
+    assert (await _ask(ws, 2, "person/save", person_id=bo["id"], changes={"quiet_times": times}))["success"]
+    stored = entry.options["people"][bo["id"]]
+    assert stored["quiet_times"] == [["01:00:00", "02:00:00"], ["12:00:00", "13:00:00"], ["22:00:00", "06:30:00"]]
+    assert (stored["quiet_start"], stored["quiet_end"]) == ("01:00:00", "02:00:00")  # the first, for Configure
+    person = next(r for r in entry.runtime_data.recipients if r.subentry_id == bo["id"])
+    assert len(person.quiet_times) == 3
+    for n, bad in enumerate(([["10:00", "10:00"]], [["10:00", ""]], [["soon", "later"]]), 3):
+        reply = await _ask(ws, n, "person/save", person_id=bo["id"], changes={"quiet_times": bad})
+        assert reply["success"] is False and reply["error"]["code"] == "invalid", bad
+    assert (await _ask(ws, 8, "person/save", person_id=bo["id"], changes={"quiet_times": []}))["success"]
+    stored = entry.options["people"][bo["id"]]
+    assert (stored["quiet_times"], stored["quiet_start"], stored["quiet_end"]) == ([], None, None)
+    assert (await _ask(ws, 9, "alerts"))["result"]["people"][1]["quiet_times"] == []

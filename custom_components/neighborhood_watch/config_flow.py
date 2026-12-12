@@ -102,6 +102,7 @@ from .const import (
     CONF_QUIET_END,
     CONF_QUIET_MODE,
     CONF_QUIET_START,
+    CONF_QUIET_TIMES,
     CONF_QUIET_ZONES,
     QUIET_NONE,
     QUIET_NORMAL,
@@ -1019,6 +1020,11 @@ class WatchOptionsFlow(OptionsFlow):
             elif data[CONF_QUIET_ZONES] and not data[CONF_PERSON]:
                 errors[CONF_PERSON] = "person_needed"  # quiet zones go by where their Person is
             else:
+                # This form has the first quiet-hours window; more (added on the sidebar
+                # page's Alerts tab) are kept.
+                more = list((stored or {}).get(CONF_QUIET_TIMES) or [])[1:]
+                first = [[start, end]] if start and end else []
+                data[CONF_QUIET_TIMES] = first + [w for w in more if w != [start, end]]
                 people[editing or uuid4().hex] = data
                 return self._save({CONF_PEOPLE: people})
         schema = _recipient_schema(
