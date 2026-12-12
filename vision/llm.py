@@ -13,7 +13,9 @@ so it is judged before anyone relies on it.
 """
 from __future__ import annotations
 
+import asyncio
 import base64
+import json
 from io import BytesIO
 import os
 import random
@@ -52,14 +54,20 @@ async def ask(prompt: str, images: list[bytes]) -> str:
     if not URL:
         raise LLMError("no local model is set up (NW_LLM_URL)")
     content: list[dict] = [{"type": "text", "text": prompt}]
+    loop = asyncio.get_running_loop()
     for data in images:
-        encoded = base64.b64encode(shrink(data)).decode()
+        # Off the event loop: shrinking a photo must not hold up detection.
+        encoded = base64.b64encode(await loop.run_in_executor(None, shrink, data)).decode()
         content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{encoded}"}})
     body = {"model": MODEL, "messages": [{"role": "user", "content": content}], "temperature": 0, "max_tokens": 600}
     try:
         async with ClientSession(timeout=ClientTimeout(total=TIMEOUT), headers=_headers()) as http:
             async with http.post(f"{URL}/chat/completions", json=body) as response:
-                payload = await response.json(content_type=None)
+                raw = await response.text()
+                try:
+                    payload = json.loads(raw)
+                except ValueError:  # a plain-text refusal (a device that isn't allowed, a proxy's error page)
+                    payload = raw
                 if response.status != 200:
                     detail = payload.get("error") if isinstance(payload, dict) else payload
                     raise LLMError(f"the model answered {response.status}: {str(detail)[:200]}")
@@ -137,7 +145,7 @@ async def trial(samples: list, names: list[str], count: int, state: dict) -> Non
         started = time.monotonic()
         try:
             reply = await ask(prompt, [sample.jpg.read_bytes()])
-        except (LLMError, OSError) as err:
+        except (LLMError, OSError, ValueError) as err:
             state["failed"] += 1
             state["last_error"] = str(err)
             continue

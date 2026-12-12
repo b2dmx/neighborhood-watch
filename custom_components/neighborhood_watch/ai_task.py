@@ -69,5 +69,5 @@ class NasAI(WatchEntity, ai_task.AITaskEntity):
         except Exception as err:  # noqa: BLE001 - aiohttp errors: no answer, the next model is tried
             raise HomeAssistantError(f"The NAS AI did not answer: {type(err).__name__}") from err
         if response.status != 200 or not isinstance(body, dict) or not str(body.get("text") or "").strip():
-            raise HomeAssistantError(f"The NAS AI gave no answer: {str((body or {}).get('error') or response.status)[:150]}")
+            raise HomeAssistantError(f"The NAS AI gave no answer: {str((body.get('error') if isinstance(body, dict) else None) or response.status)[:150]}")
         return ai_task.GenDataTaskResult(conversation_id=chat_log.conversation_id, data=str(body["text"]).strip())

@@ -113,3 +113,22 @@ async def test_it_is_off_until_an_address_is_set(monkeypatch):
     assert (await llm.ping()) == {"ok": False, "configured": False, "model": "nas"}
     with pytest.raises(llm.LLMError, match="set up"):
         await llm.ask("Who?", [_jpeg()])
+
+
+async def test_a_plain_text_refusal_is_one_plain_error(monkeypatch, socket_enabled):
+    async def refuse(_request):
+        return web.Response(status=403, text="This device is not on the allowed list.")
+
+    app = web.Application()
+    app.router.add_post("/v1/chat/completions", refuse)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    port = site._server.sockets[0].getsockname()[1]
+    monkeypatch.setattr(llm, "URL", f"http://127.0.0.1:{port}/v1")
+    try:
+        with pytest.raises(llm.LLMError, match="403.*allowed list"):
+            await llm.ask("what is it", [])
+    finally:
+        await runner.cleanup()

@@ -44,7 +44,7 @@ from aiohttp import web
 from PIL import Image, UnidentifiedImageError
 
 
-VERSION = "0.42.0"  # shown in the page's credits; a test keeps it the same as the integration's
+VERSION = "0.42.1"  # shown in the page's credits; a test keeps it the same as the integration's
 MODEL_DIR = Path(os.environ.get("NW_MODEL", "/models/megadetector"))
 DECODE_PIXELS = 3_100_000  # decode no bigger than about this: enough detail for the tiles
 SCAN_ROOT = Path(os.environ.get("NW_SCAN_ROOT", "/scan"))
@@ -822,7 +822,7 @@ _TRIAL: dict = {"state": "idle"}
 
 
 async def ask_endpoint(request: web.Request) -> web.Response:
-    """Home Assistant's AI model "Local AI": the prompt and photos go to the local model."""
+    """Home Assistant's AI model "NAS AI": the prompt and photos go to the local model."""
     import base64  # noqa: PLC0415
     import binascii  # noqa: PLC0415
 
