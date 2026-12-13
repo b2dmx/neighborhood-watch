@@ -35,26 +35,15 @@
     max-width: 880px; margin: 0 auto;
     padding: calc(24px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(48px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
   }
-  /* Section links, pinned: the page is long (the photos), and everything stays one tap away. */
-  .jump {
-    position: sticky; top: 0; z-index: 5; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none;
-    margin: 0 -16px 16px; padding: calc(8px + env(safe-area-inset-top)) 16px 8px; background: var(--bg);
-  }
+  .jump { display: flex; scrollbar-width: none; }
   .jump::-webkit-scrollbar { display: none; }
   .jump a {
-    flex: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: 99px;
-    background: var(--chip); color: var(--text); font-size: 14px; font-weight: 500; text-decoration: none; white-space: nowrap;
+    flex: none; display: inline-flex; align-items: center; color: var(--text); font-size: 14px; font-weight: 500;
+    text-decoration: none; white-space: nowrap;
   }
-  .jump a[aria-current="true"] { background: var(--accent); color: var(--accent-text); }
   .jump a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  section.card { scroll-margin-top: calc(72px + env(safe-area-inset-top)); }
-  /* With a mouse a hidden sideways scroll is hard to use: on wide screens the links wrap instead. */
-  @media (min-width: 700px) {
-    .jump { flex-wrap: wrap; overflow: visible; }
-    section.card { scroll-margin-top: 124px; }
-  }
-  /* On a phone the links are a menu that slides in from the side, and the page shows one group
-     of cards at a time instead of one long scroll. */
+  /* The links are a menu at the side, and the page shows one group of cards at a time, never
+     one long scroll. On a phone the menu slides in; on a wide screen it is always there. */
   #menu-btn, .scrim, .jump .brand { display: none; }
   main.tabbed section.card.off, main.tabbed:not([data-at="settings"]) footer { display: none; }
   /* The top row stays put: the menu button, the logo, the detector's state. */
@@ -82,6 +71,14 @@
   main.tabbed .jump a[aria-current="true"] { background: var(--accent); color: var(--accent-text); }
   main.tabbed .scrim:not([hidden]) { display: block; position: fixed; inset: 0; z-index: 30; background: rgba(10, 10, 20, .4); }
   body.menu-open { overflow: hidden; }
+  @media (min-width: 700px) {
+    body { padding-left: 280px; }
+    main.tabbed .jump { transform: none; visibility: visible; transition: none; box-shadow: none; border-right: 1px solid var(--chip); }
+    main.tabbed #menu-btn { display: none; }
+    /* The logo is in the menu; the heading stays for screen readers. */
+    main.tabbed h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    main.tabbed header { justify-content: flex-end; min-height: 44px; }
+  }
   footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 24px; }
   body.modal-open { overflow: hidden; }
   header { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
@@ -225,7 +222,7 @@
     <span class="chip" id="state"><span class="dot"></span><span>Connecting…</span></span>
   </header>
 
-  <nav class="jump" id="jump" aria-label="Sections"></nav>
+  <nav class="jump" id="jump" aria-label="Menu"></nav>
   <div class="scrim" id="scrim" hidden></div>
 
   <section class="card" data-tab="detector">
@@ -1005,8 +1002,8 @@ refresh();
 // The pinned section links: one per card that is showing, the one in view marked.
 const cards = [...document.querySelectorAll("main > section.card")];
 cards.forEach((c, n) => { c.id = c.id || `s${n}`; });
-// On a phone: a menu at the side. Each card belongs to one of its places (its data-tab), and
-// only that place's cards show.
+// A menu at the side. Each card belongs to one of its places (its data-tab), and only that
+// place's cards show.
 const TABS = [["alerts", "Alerts"], ["photos", "Photos"], ["training", "Training"], ["detector", "Detector"], ["settings", "Settings"]];
 const phone = matchMedia("(max-width: 699px)");
 let tab = TABS.some(([id]) => `#${id}` === location.hash) ? location.hash.slice(1) : "alerts";
@@ -1016,7 +1013,7 @@ function setMenu(open) {
   $("menu-btn").setAttribute("aria-expanded", String(open));
   document.body.classList.toggle("menu-open", open);
   // It can't take focus until it has started to show.
-  if (open) setTimeout(() => $("jump").querySelector('a[aria-current="true"]')?.focus(), 50);
+  if (open && phone.matches) setTimeout(() => $("jump").querySelector('a[aria-current="true"]')?.focus(), 50);
 }
 function pickTab(id) {
   tab = id;
@@ -1034,7 +1031,7 @@ addEventListener("keydown", (e) => {
 });
 // Bring a card into view, from whichever tab it is in.
 window.showCard = (card) => {
-  if (phone.matches && card.dataset.tab !== tab) pickTab(card.dataset.tab);
+  if (card.dataset.tab !== tab) pickTab(card.dataset.tab);
   card.scrollIntoView({ behavior: "smooth" });
 };
 $("jump").addEventListener("click", (e) => {
@@ -1044,41 +1041,14 @@ $("jump").addEventListener("click", (e) => {
   if (a.dataset.tab !== tab) pickTab(a.dataset.tab);
   else setMenu(false);
 });
-phone.addEventListener("change", () => {
-  setMenu(false);
-  showJump();
-});
+phone.addEventListener("change", () => setMenu(false));
 function showJump() {
-  document.querySelector("main").classList.toggle("tabbed", phone.matches);
-  document.querySelector("main").dataset.at = tab;
-  for (const c of cards) c.classList.toggle("off", phone.matches && c.dataset.tab !== tab);
-  if (phone.matches) {
-    $("jump").setAttribute("aria-label", "Menu");
-    $("jump").innerHTML = '<span class="brand">' + document.querySelector("h1 picture").outerHTML + "</span>" + TABS.map(([id, label]) => `<a href="#${id}" data-tab="${id}"${id === tab ? ' aria-current="true"' : ""}>${label}</a>`).join("");
-    return;
-  }
-  $("jump").setAttribute("aria-label", "Sections");
-  $("jump").innerHTML = cards.filter((c) => !c.hidden)
-    .map((c) => `<a href="#${c.id}">${esc(c.querySelector("h2").textContent)}</a>`).join("");
-  markJump();
+  const main = document.querySelector("main");
+  main.classList.add("tabbed");
+  main.dataset.at = tab;
+  for (const c of cards) c.classList.toggle("off", c.dataset.tab !== tab);
+  $("jump").innerHTML = '<span class="brand">' + document.querySelector("h1 picture").outerHTML + "</span>" + TABS.map(([id, label]) => `<a href="#${id}" data-tab="${id}"${id === tab ? ' aria-current="true"' : ""}>${label}</a>`).join("");
 }
-function markJump() {
-  if (phone.matches) return;
-  const line = $("jump").getBoundingClientRect().bottom + 24;
-  const shown = cards.filter((c) => !c.hidden);
-  const end = Math.ceil(innerHeight + scrollY) >= document.documentElement.scrollHeight - 2;  // the last card can't reach the top
-  const here = end ? shown.at(-1) : shown.findLast((c) => c.getBoundingClientRect().top <= line) || shown[0];
-  for (const a of $("jump").children) {
-    const on = a.hash === `#${here?.id}`;
-    if (on !== (a.getAttribute("aria-current") === "true")) {
-      if (on) a.setAttribute("aria-current", "true");
-      else a.removeAttribute("aria-current");
-      if (on) $("jump").scrollTo({ left: a.offsetLeft - 16, behavior: "smooth" });
-    }
-  }
-}
-for (const c of cards) new MutationObserver(showJump).observe(c, { attributes: true, attributeFilter: ["hidden"] });
-addEventListener("scroll", markJump, { passive: true });
 showJump();
 </script>
 <script type="module" src="home-ui.js"></script>
