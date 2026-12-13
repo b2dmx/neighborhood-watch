@@ -146,6 +146,10 @@ class PageBridge:
                     return {"closed": True}
                 case "switch":
                     return await self._switch(entry, str(body.get("entity_id")), bool(body.get("on")))
+                case "ws":
+                    from .panel import async_page_command  # noqa: PLC0415
+
+                    return await async_page_command(self.hass, str(body.get("type")), body.get("data"))
                 case "remove_animal":
                     return self._remove_animal(entry, str(body.get("animal")))
         except Exception as err:  # noqa: BLE001 - the page shows what went wrong

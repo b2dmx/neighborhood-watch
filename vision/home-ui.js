@@ -1,7 +1,10 @@
 // Home Assistant's Neighborhood Watch settings, on this page. Home Assistant describes each
 // form (its own settings flows, in its own words) and this draws them; nothing about the
 // settings themselves is known or kept here.
+import { mountAlerts, unmountAlerts } from "./alerts-mount.js";
+
 const root = document.getElementById("home");
+const alertsHost = document.getElementById("alerts");
 const KEY = "nw-page-password";
 const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 // Plain text with the **bold** and line breaks Home Assistant's descriptions use.
@@ -157,6 +160,25 @@ async function go(body, { keep = false } = {}) {
     root.removeAttribute("aria-busy");
   }
   draw();
+  showAlerts();
+}
+
+// The Alerts card: the same tab as Home Assistant's sidebar page, once this page may manage it.
+function showAlerts() {
+  if (overview) {
+    return mountAlerts(alertsHost, ask, async () => {
+      root.closest("section").scrollIntoView({ behavior: "smooth" });
+      if (page?.flow_id) home();
+      const opened = await ask({ kind: "start", flow: "options" }).catch((err) => ({ error: err.message }));
+      if (opened.flow_id) await go({ kind: "step", flow_id: opened.flow_id, choice: "alerts_menu" });
+    });
+  }
+  const why = page?.offline
+    ? "Home Assistant isn't connected. See Home Assistant settings below."
+    : page?.password
+      ? "Enter the password under Home Assistant settings below."
+      : page?.error || "Asking Home Assistant…";
+  unmountAlerts(alertsHost, esc(why));
 }
 
 function home() {
@@ -219,3 +241,13 @@ new IntersectionObserver((seen, watcher) => {
   watcher.disconnect();
   go({ kind: "overview" });
 }).observe(root.closest("section"));
+alertsObserver();
+
+function alertsObserver() {
+  // The Alerts card is above this one: seeing it asks too.
+  new IntersectionObserver((seen, watcher) => {
+    if (!seen.some((s) => s.isIntersecting)) return;
+    watcher.disconnect();
+    if (!overview && !busy) go({ kind: "overview" });
+  }).observe(alertsHost.closest("section"));
+}

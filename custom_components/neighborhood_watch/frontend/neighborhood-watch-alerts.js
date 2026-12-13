@@ -155,6 +155,57 @@ export class AlertsView {
   close() {
     document.removeEventListener("click", this._outside);
     clearTimeout(this._toastTimer);
+    clearTimeout(this._syncTimer);
+    clearInterval(this._poll);
+    this._unsub?.();
+    this._closed = true;
+  }
+
+  // Stay in step with every other page that changes alerts: Home Assistant says when
+  // something changed; a page without that connection asks every few seconds.
+  watch() {
+    if (this._watching) return;
+    this._watching = true;
+    const soon = () => {
+      clearTimeout(this._syncTimer);
+      this._syncTimer = setTimeout(() => this.sync(), 1200); // a save may reload the integration
+    };
+    const connection = this.hass?.connection;
+    if (connection?.subscribeEvents) {
+      connection.subscribeEvents(soon, `${DOMAIN}_alerts_changed`).then((off) => {
+        if (this._closed) off();
+        else this._unsub = off;
+      }).catch(() => {});
+    } else {
+      this._poll = setInterval(() => {
+        if (!document.hidden) this.sync();
+      }, 5000);
+    }
+  }
+
+  async sync() {
+    if (this._closed || this._syncing) return;
+    this._syncing = true;
+    let fresh = null;
+    try {
+      fresh = await this.hass.callWS({ type: `${DOMAIN}/alerts` });
+    } catch (err) {
+      fresh = null;
+    }
+    this._syncing = false;
+    if (this._closed) return;
+    const again = (ms) => {
+      clearTimeout(this._syncTimer);
+      this._syncTimer = setTimeout(() => this.sync(), ms);
+    };
+    if (!fresh?.loaded) return this._poll ? undefined : again(2000); // reloading: back in a moment
+    if (JSON.stringify(fresh) === JSON.stringify(this.data)) return;
+    // Never under someone's hands: an open alert or a field being typed in waits.
+    const at = this.box.getRootNode().activeElement;
+    const typing = at && this.box.contains(at) && at.matches("input:not([type=checkbox]):not([type=radio]), select, textarea");
+    if (this.editing || typing || this.menuOpen) return again(3000);
+    this.data = fresh;
+    this.draw();
   }
 
   get hass() {
@@ -174,6 +225,7 @@ export class AlertsView {
       this.data = { loaded: false };
     }
     this.draw();
+    this.watch();
   }
 
   get who() {
@@ -203,7 +255,8 @@ export class AlertsView {
   // The person's own colour: the base colour Material You Utilities keeps for their Home
   // Assistant user, then its colour for everyone; without it, the theme's colour.
   _color(person) {
-    const states = this.hass.states;
+    if (person?.color) return person.color;
+    const states = this.hass.states || {};
     const user = person?.person && states[person.person]?.attributes?.user_id;
     const base = "input_text.material_you_base_color";
     const color = (user && states[`${base}_${user}`]?.state) || states[base]?.state;

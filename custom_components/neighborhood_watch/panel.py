@@ -7,8 +7,10 @@ import asyncio
 import itertools
 import json
 import logging
+import re
 import weakref
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import aiohttp
@@ -265,6 +267,19 @@ def _picture(hass: HomeAssistant, person: str | None) -> str | None:
     return state.attributes.get("entity_picture") if state else None
 
 
+def _color(hass: HomeAssistant, person: str | None) -> str | None:
+    """The person's own colour: the base colour Material You Utilities keeps for their Home
+    Assistant user, then its colour for everyone."""
+    state = hass.states.get(person) if person else None
+    user = state.attributes.get("user_id") if state else None
+    base = "input_text.material_you_base_color"
+    for entity in ([f"{base}_{user}"] if user else []) + [base]:
+        found = hass.states.get(entity)
+        if found and re.fullmatch(r"#[0-9a-fA-F]{6}", found.state.strip()):
+            return found.state.strip()
+    return None
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/alerts"})
 @websocket_api.require_admin
 @callback
@@ -307,6 +322,7 @@ def ws_alerts(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
                     "name": r.name,
                     "person": r.person,
                     "picture": _picture(hass, r.person),
+                    "color": _color(hass, r.person),
                     "ring": watch.person_critical_on(r),
                     CONF_NOTIFY: r.notify,
                     CONF_CRITICAL_SOUND: r.sound,
@@ -515,6 +531,46 @@ def ws_person_add(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
     connection.send_result(msg["id"], {"id": pid})
 
 
+class _PageConnection:
+    """Stands in for a websocket connection when the detector's page sends one of the
+    Alerts tab's commands through the bridge (which has checked the page's password)."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self.user = SimpleNamespace(is_admin=True)
+        self.answer: asyncio.Future[dict] = hass.loop.create_future()
+
+    def _set(self, answer: dict) -> None:
+        if not self.answer.done():
+            self.answer.set_result(answer)
+
+    def send_result(self, _id: int, result: Any = None) -> None:
+        self._set({"result": {} if result is None else result})
+
+    def send_error(self, _id: int, _code: str, message: str, *_a: Any, **_k: Any) -> None:
+        self._set({"error": message})
+
+    def async_handle_exception(self, _msg: dict, err: Exception) -> None:
+        self._set({"error": str(err) or type(err).__name__})
+
+
+async def async_page_command(hass: HomeAssistant, kind: str, data: Any) -> dict[str, Any]:
+    """One of the Alerts tab's commands, from the detector's page: the same code the
+    sidebar page runs, so both pages change the same settings."""
+    handler = PAGE_COMMANDS.get(kind)
+    if handler is None:
+        return {"error": "Home Assistant doesn't know that request: update the integration."}
+    msg = {**(data if isinstance(data, dict) else {}), "type": kind, "id": 1}
+    try:
+        if schema := handler._ws_schema:  # noqa: SLF001 - False for a command that takes nothing
+            msg = schema(msg)
+    except vol.Invalid as err:
+        return {"error": f"Home Assistant refused that: {str(err)[:200]}"}
+    connection = _PageConnection(hass)
+    handler(hass, connection, msg)
+    async with asyncio.timeout(25):
+        return await connection.answer
+
+
 @websocket_api.websocket_command(
     {vol.Required("type"): f"{DOMAIN}/vision/settings", vol.Required("changes"): dict}
 )
@@ -601,3 +657,14 @@ async def async_register_panel(hass: HomeAssistant, version: str) -> None:
         )
     except Exception:  # noqa: BLE001
         _LOGGER.exception("Couldn't add the Neighborhood Watch page to the sidebar")
+
+
+# What the detector's page may send: the Alerts tab's commands, nothing else.
+PAGE_COMMANDS = {
+    f"{DOMAIN}/{name}": handler
+    for name, handler in (
+        ("alerts", ws_alerts), ("alerts/save", ws_alert_save), ("alerts/delete", ws_alert_delete),
+        ("alerts/toggle", ws_alert_toggle), ("alerts/test", ws_alert_test), ("person/save", ws_person_save),
+        ("person/copy", ws_person_copy), ("person/add", ws_person_add),
+    )
+}

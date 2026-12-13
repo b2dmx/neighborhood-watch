@@ -58,6 +58,7 @@ from ..const import (
     CONF_QUIET_TIMES,
     CONF_QUIET_ZONES,
     EVENT_ACTION,
+    EVENT_ALERTS_CHANGED,
     QUIET_NORMAL,
     CONF_ABSENT_DAYS,
     CONF_ADDED,
@@ -250,6 +251,7 @@ class WatchEngine(ChecksMixin, AiMixin, LocalMixin, ReviewMixin, AlertsMixin, Ph
         updated = {**stored, **changes}
         if updated == stored:
             return
+        self._alerts_changed()
         people[pid] = updated
         if updated.get(CONF_NOTIFY) == stored.get(CONF_NOTIFY):
             self.own_updates += 1
@@ -293,6 +295,7 @@ class WatchEngine(ChecksMixin, AiMixin, LocalMixin, ReviewMixin, AlertsMixin, Ph
         self.data.setdefault("critical", {})[key] = on
         self._save()
         self._notify()
+        self._alerts_changed()
 
     def person_critical_on(self, person: RecipientConfig) -> bool:
         """A person's "alerts can ring through silent mode" switch; starts on."""
@@ -333,9 +336,15 @@ class WatchEngine(ChecksMixin, AiMixin, LocalMixin, ReviewMixin, AlertsMixin, Ph
             self.alert_off.pop(alert_id, None)
         self._save()
         self._notify()
+        self._alerts_changed()
+
+    def _alerts_changed(self) -> None:
+        """Every open Alerts tab (the sidebar page, the detector's page) redraws."""
+        self.hass.bus.async_fire(EVENT_ALERTS_CHANGED)
 
     def async_save_options(self, changes: Mapping[str, Any]) -> None:
         """Settings changed from the sidebar page: saved, and the integration reloads."""
+        self._alerts_changed()
         self.hass.config_entries.async_update_entry(self.entry, options={**self.entry.options, **changes})
 
     def _alert_list_from_older_settings(self) -> None:

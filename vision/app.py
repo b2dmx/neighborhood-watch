@@ -44,7 +44,7 @@ from aiohttp import web
 from PIL import Image, UnidentifiedImageError
 
 
-VERSION = "0.44.0"  # shown in the page's credits; a test keeps it the same as the integration's
+VERSION = "0.45.0"  # shown in the page's credits; a test keeps it the same as the integration's
 MODEL_DIR = Path(os.environ.get("NW_MODEL", "/models/megadetector"))
 DECODE_PIXELS = 3_100_000  # decode no bigger than about this: enough detail for the tiles
 SCAN_ROOT = Path(os.environ.get("NW_SCAN_ROOT", "/scan"))
@@ -972,6 +972,15 @@ async def ui_home(_request: web.Request) -> web.Response:
     return web.FileResponse(UI_DIR / "home-ui.js", headers={"Cache-Control": "no-cache"})
 
 
+async def ui_alerts(_request: web.Request) -> web.Response:
+    """The Alerts tab of Home Assistant's sidebar page (a copy of the integration's file)."""
+    return web.FileResponse(UI_DIR / "neighborhood-watch-alerts.js", headers={"Cache-Control": "no-cache"})
+
+
+async def ui_alerts_mount(_request: web.Request) -> web.Response:
+    return web.FileResponse(UI_DIR / "alerts-mount.js", headers={"Cache-Control": "no-cache"})
+
+
 async def ui_font(_request: web.Request) -> web.Response:
     return web.FileResponse(UI_DIR / "GoogleSans.woff2", headers={"Cache-Control": "public, max-age=31536000"})
 
@@ -1145,6 +1154,8 @@ def make_app() -> web.Application:
             web.get("/", ui_page),
             web.get("/detector-ui.js", ui_shared),
             web.get("/home-ui.js", ui_home),
+            web.get("/neighborhood-watch-alerts.js", ui_alerts),
+            web.get("/alerts-mount.js", ui_alerts_mount),
             web.get("/GoogleSans.woff2", ui_font),
         ]
     )

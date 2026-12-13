@@ -216,3 +216,59 @@ async def test_saving_an_animal_unchanged_keeps_it(hass, watch):
         moved = {"alert_at", "critical_at"}
         changed = {k: (before.get(k), after.get(k)) for k in {*before, *after} - moved if before.get(k) != after.get(k)}
         assert not {k: v for k, v in changed.items() if v[0] not in (None, "", [], False)}, changed
+
+
+async def test_the_page_runs_the_alerts_tab(hass, watch):
+    """The detector's page makes, changes, tests and removes alerts, and changes people:
+    the same commands as the sidebar page, so both pages hold the same settings."""
+    from homeassistant.core import callback
+
+    ask = await _page(hass, watch, "pw")
+    entry = watch["entry"]
+    assert (await ask("ws", given="", type="neighborhood_watch/alerts"))["password"] is True
+
+    changed = []
+    hass.bus.async_listen("neighborhood_watch_alerts_changed", callback(lambda e: changed.append(1)))
+    shown = (await ask("ws", type="neighborhood_watch/alerts"))["result"]
+    assert shown["loaded"] and [p["name"] for p in shown["people"]] == ["Ann", "Bo"]
+    bo = shown["people"][1]["id"]
+
+    alert = {"what": ["raccoon"], "where": ["*"], "ring": True, "sure": "low", "every": True, "start": "20:00", "end": "08:00"}
+    made = (await ask("ws", type="neighborhood_watch/alerts/save", data={"alert": alert}))["result"]["id"]
+    saved = next(a for a in entry.options["alert_list"] if a["id"] == made)
+    assert (saved["what"], saved["ring"], saved["start"], saved["end"]) == (["raccoon"], True, "20:00:00", "08:00:00")
+    assert changed
+
+    assert "result" in await ask("ws", type="neighborhood_watch/alerts/toggle", data={"alert_id": made, "person": bo, "on": False})
+    listed = (await ask("ws", type="neighborhood_watch/alerts"))["result"]["alerts"]
+    assert next(a for a in listed if a["id"] == made)["off"] == [bo]
+
+    times = [["22:00", "06:00", [5, 6]]]
+    assert "result" in await ask("ws", type="neighborhood_watch/person/save", data={"person_id": bo, "changes": {"quiet_times": times}})
+    assert entry.options["people"][bo]["quiet_times"] == [["22:00:00", "06:00:00", [5, 6]]]
+
+    ann = shown["people"][0]["id"]
+    tested = (await ask("ws", type="neighborhood_watch/alerts/test", data={"alert_id": made, "person": ann}))["result"]
+    assert tested["sent"] is True and watch["sent"][-1]["title"].startswith("TEST · Raccoon")
+
+    refused = await ask("ws", type="neighborhood_watch/alerts/save", data={"alert": {"what": [], "where": ["*"]}})
+    assert "result" not in refused and refused["error"]
+    assert "refused" in (await ask("ws", type="neighborhood_watch/alerts/toggle", data={"alert_id": made}))["error"]
+    # Only the Alerts tab's commands: nothing else of the sidebar page's.
+    for other in ("neighborhood_watch/vision/train", "neighborhood_watch/roster", "config/core/update"):
+        assert "doesn't know" in (await ask("ws", type=other, data={}))["error"]
+
+    assert "result" in await ask("ws", type="neighborhood_watch/alerts/delete", data={"alert_id": made})
+    assert all(a["id"] != made for a in entry.options["alert_list"])
+
+
+def test_the_page_has_the_sidebar_pages_alerts_tab():
+    """The vision service serves its own copy of the Alerts tab, which must not drift."""
+    from pathlib import Path
+
+    root = Path(__file__).parent.parent
+    name = "neighborhood-watch-alerts.js"
+    ours = root / "custom_components" / "neighborhood_watch" / "frontend" / name
+    assert ours.read_text(encoding="utf-8") == (root / "vision" / name).read_text(encoding="utf-8")
+    docker = (root / "vision" / "Dockerfile").read_text(encoding="utf-8")
+    assert name in docker and "alerts-mount.js" in docker

@@ -16,6 +16,7 @@ from .logic import (
 DOMAIN: Final = "neighborhood_watch"
 NAME: Final = "Neighborhood Watch"
 EVENT_SIGHTING: Final = "neighborhood_watch_sighting"
+EVENT_ALERTS_CHANGED: Final = "neighborhood_watch_alerts_changed"  # an alert or a person's alert settings changed
 TASK_NAME: Final = "Neighborhood Watch"
 
 SUBENTRY_ANIMAL: Final = "animal"

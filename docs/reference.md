@@ -282,6 +282,8 @@ Turn on **Configure → AI and detector → Local detector → Settings on the d
 
 Off by default. Home Assistant polls the vision service for requests and applies them; the service holds no sign-in to Home Assistant, only the identifier of the Home Assistant that polls it. You can set a password (checked by Home Assistant; five wrong tries lock it for a minute). Without one, anyone on your network who can open the page can change these settings. The page is plain HTTP, so keep it on a network you trust and don't expose it to the internet.
 
+The vision page's **Alerts** card is the sidebar page's Alerts tab: the person circle, **Settings**, the alert list, **Create alert** and **Send test**. It changes the same settings, so there is nothing to copy across: a change on either page shows on the other within a few seconds (a field you are typing in, or an alert you have open, waits until you are done). People show as initials there, not pictures.
+
 ### What each animal needs (the vision page)
 
 A card listing every name you've answered: whether the served model's name for it is trusted (and from which score), how many test photos it named right, how many answered photos it still needs for a name of its own, how many are left out of training until boxed, and a button that shows those so you can draw them. Trusted doesn't mean finished: it keeps learning that animal.
