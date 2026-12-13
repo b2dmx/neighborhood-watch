@@ -129,7 +129,7 @@
       },
       "people": {
         "title": "Who gets alerts",
-        "description": "These phones get Neighborhood Watch alerts, including missing-mode alerts (when you mark a lost pet as missing, every possible sighting rings). What each person is alerted about, their quiet places and hours, and their ring sound are on the Alerts tab of the Neighborhood Watch sidebar page.",
+        "description": "The phones that get alerts. What each person is alerted about is on the Alerts tab of the sidebar page.",
         "data": {
           "phones": "Phones"
         },
@@ -286,7 +286,7 @@
       },
       "detector": {
         "title": "Local detector",
-        "description": "Optional. A free detector on your own NAS or PC that looks at every photo before the AI. It learns your animals from your answers in To review, so the AI is needed less and less.",
+        "description": "Optional. A free detector on your own NAS or PC that looks at every photo before the AI. It learns the named animals from your answers in To review, so the AI is needed less and less.",
         "data": {
           "detector_url": "Address",
           "detector_use": "How much to rely on it"
@@ -385,7 +385,7 @@
         "sections": {
           "critical_alerts": {
             "name": "Missing mode and critical sound",
-            "description": "Missing-mode alerts, and how ringing alerts sound. To make all of this person's alerts normal ones, turn off their 'alerts can ring through silent mode' switch (on their phone's device, or under Settings on the sidebar page's Alerts tab).",
+            "description": "To make all of this person's alerts normal, turn off 'Gets critical alerts' under Settings on the Alerts tab.",
             "data": {
               "missing_alerts": "Gets missing-mode alerts",
               "critical_sound": "Critical sound (iPhone)",
@@ -394,7 +394,7 @@
             "data_description": {
               "missing_alerts": "They get the critical alert for any possible sighting of an animal in Missing mode, instead of the normal one.",
               "critical_sound": "A sound file name from the iPhone Companion app, or default. Android ignores this. iPhone: allow Critical Alerts for the Home Assistant app in iOS Settings → Notifications.",
-              "critical_volume": "From 0.1 to 1 (full volume). Missing-mode alerts always ring at full volume."
+              "critical_volume": "From 0.1 to 1 (full volume). Missing-mode alerts are always at full volume."
             }
           },
           "mutes": {
@@ -803,7 +803,7 @@
         "name": "Missing mode"
       },
       "person_critical": {
-        "name": "{person}'s alerts can ring through silent mode"
+        "name": "{person} gets critical alerts"
       }
     },
     "ai_task": {

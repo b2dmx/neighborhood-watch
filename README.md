@@ -40,7 +40,7 @@ Setup walks you through it, all in the UI:
 1. **AI models:** a first look, and a second opinion (needed for priority and strict animals).
 2. **Cameras:** sensors are filled in from each camera's device.
 3. **Who gets alerts:** phones with the Home Assistant app.
-4. **Your animals:** name, looks, and an optional reference photo. Leave the name empty and submit when you're done, or straight away if you only care about pests.
+4. **Named animals:** name, looks, and an optional reference photo. Leave the name empty and submit when you're done, or straight away if you only care about pests.
 
 Watch hours and pests start with sensible defaults. Change them any time under **Configure**.
 
@@ -72,6 +72,6 @@ The code is [MIT](LICENSE). The Neighborhood Watch logo and icons (`brand-source
 
 <p align="center">
   <a href="LICENSE">MIT</a> · <a href="https://ko-fi.com/goobis2dmx">Support on Ko-fi</a><br><br>
-  Neighborhood Watch v0.45.1 by Goobis<br>
+  Neighborhood Watch v0.45.2 by Goobis<br>
   AI was used to help develop this application
 </p>

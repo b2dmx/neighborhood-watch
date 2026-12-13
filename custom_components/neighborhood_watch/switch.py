@@ -67,7 +67,7 @@ class AlertSwitch(WatchEntity, SwitchEntity):
         self.alert = alert
         # The dashboard card finds the alerts by this key; the name is the alert's own.
         self._attr_translation_key = "alert"
-        self._attr_name = f"{watch.alert_label(alert)} alert" + (" (rings)" if alert.get("ring") else "")
+        self._attr_name = f"{watch.alert_label(alert)} alert" + (" (critical)" if alert.get("ring") else "")
         where = alert.get("where") or []
         names = {c.slug: c.name for c in watch.cameras.values()}
         self._attr_extra_state_attributes = {

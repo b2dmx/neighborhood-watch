@@ -177,7 +177,7 @@ async def test_alerts_tab_gets_alerts_people_and_what_can_be_picked(hass, watch,
     hass.states.async_set("person.cy", "home", {"friendly_name": "Cy"})
     ws = await hass_ws_client(hass)
     result = (await _ask(ws, 1, "alerts"))["result"]
-    assert result["loaded"] and [a["label"] for a in result["alerts"]][0] == "Any pet"
+    assert result["loaded"] and [a["label"] for a in result["alerts"]][0] == "Any named animal"
     assert all(a["off"] == [] or a["ring"] for a in result["alerts"])
     ann, bo = result["people"]
     assert (ann["name"], ann["person"], ann["ring"], ann["missing_alerts"], ann["quiet_zones"]) == (
@@ -202,7 +202,7 @@ async def test_alerts_tab_creates_changes_and_deletes_an_alert(hass, watch, hass
     saved = next(a for a in entry.options["alert_list"] if a["id"] == made["id"])
     assert (saved["what"], saved["where"], saved["ring"], saved["sure"], saved["only"]) == (
         ["animal:milo", "raccoon"], ["yard"], True, "medium", [])
-    assert hass.states.get("switch.neighborhood_watch_milo_raccoon_alert_rings").state == "on"
+    assert hass.states.get("switch.neighborhood_watch_milo_raccoon_alert_critical").state == "on"
     count = len(entry.options["alert_list"])
     await _ask(ws, 3, "alerts/save", alert={**saved, "where": ["*"], "every": True})
     await hass.async_block_till_done()
@@ -211,7 +211,7 @@ async def test_alerts_tab_creates_changes_and_deletes_an_alert(hass, watch, hass
     assert (await _ask(ws, 4, "alerts/delete", alert_id=made["id"]))["success"]
     await hass.async_block_till_done()
     assert made["id"] not in {a["id"] for a in entry.options["alert_list"]}
-    assert hass.states.get("switch.neighborhood_watch_milo_raccoon_alert_rings") is None  # its switch goes too
+    assert hass.states.get("switch.neighborhood_watch_milo_raccoon_alert_critical") is None  # its switch goes too
 
 
 async def test_alerts_tab_switches_an_alert_for_one_person(hass, watch, hass_ws_client):

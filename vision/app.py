@@ -44,7 +44,7 @@ from aiohttp import web
 from PIL import Image, UnidentifiedImageError
 
 
-VERSION = "0.45.1"  # shown in the page's credits; a test keeps it the same as the integration's
+VERSION = "0.45.2"  # shown in the page's credits; a test keeps it the same as the integration's
 MODEL_DIR = Path(os.environ.get("NW_MODEL", "/models/megadetector"))
 DECODE_PIXELS = 3_100_000  # decode no bigger than about this: enough detail for the tiles
 SCAN_ROOT = Path(os.environ.get("NW_SCAN_ROOT", "/scan"))
@@ -981,6 +981,11 @@ async def ui_alerts_mount(_request: web.Request) -> web.Response:
     return web.FileResponse(UI_DIR / "alerts-mount.js", headers={"Cache-Control": "no-cache"})
 
 
+async def ui_logo(request: web.Request) -> web.Response:
+    # The page's logo: logo.png on a light page, logo-light.png on a dark one.
+    return web.FileResponse(UI_DIR / request.path.lstrip("/"), headers={"Cache-Control": "public, max-age=86400"})
+
+
 async def ui_font(_request: web.Request) -> web.Response:
     return web.FileResponse(UI_DIR / "GoogleSans.woff2", headers={"Cache-Control": "public, max-age=31536000"})
 
@@ -1156,6 +1161,8 @@ def make_app() -> web.Application:
             web.get("/home-ui.js", ui_home),
             web.get("/neighborhood-watch-alerts.js", ui_alerts),
             web.get("/alerts-mount.js", ui_alerts_mount),
+            web.get("/logo.png", ui_logo),
+            web.get("/logo-light.png", ui_logo),
             web.get("/GoogleSans.woff2", ui_font),
         ]
     )

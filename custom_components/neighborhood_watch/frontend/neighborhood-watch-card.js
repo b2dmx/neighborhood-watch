@@ -19,7 +19,7 @@ const SECTIONS = [
   { value: "summary", label: "Last night" },
   { value: "recent", label: "Recent detections" },
   { value: "activity", label: "Activity" },
-  { value: "switches", label: "Alerts that ring" },
+  { value: "switches", label: "Critical alerts" },
   { value: "scan", label: "Scan a folder" },
 ];
 // The entities whose state the card shows; anything else changing needs no redraw.
@@ -706,7 +706,7 @@ window.customCards = window.customCards || [];
 if (!window.customCards.some((c) => c.type === "neighborhood-watch-card")) window.customCards.push({
   type: "neighborhood-watch-card",
   name: "Neighborhood Watch",
-  description: "Your animals, wildlife, last night and recent sightings, with Right / Not sure / Other buttons.",
+  description: "Named animals, wildlife, last night and recent sightings, with Right / Not sure / Other buttons.",
   preview: true,
   documentationURL: "https://github.com/b2dmx/neighborhood-watch",
 });

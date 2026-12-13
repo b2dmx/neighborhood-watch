@@ -118,7 +118,7 @@ async def test_older_settings_become_the_alert_list(hass, watch):
     w = watch["entry"].runtime_data
     rows = [(w.alert_label(a), a["where"], a["ring"], a["every"], bool(w.alert_off.get(a["id"]))) for a in w.alert_list]
     assert rows == [
-        ("Any pet", ["*"], False, False, False),  # both animals alerted everywhere
+        ("Any named animal", ["*"], False, False, False),  # both animals alerted everywhere
         ("Pests", ["*"], False, True, False),
         ("Pests", ["garage"], True, True, True),  # its critical switch was off: off for everyone
         ("Unknown animals", ["*"], False, False, False),
@@ -131,23 +131,23 @@ async def test_older_settings_become_the_alert_list(hass, watch):
 
 
 async def test_switches_exist_where_they_should(hass, watch):
-    for entity_id in ("switch.luna_missing_mode", "switch.milo_missing_mode", "switch.neighborhood_watch_any_pet_alert",
+    for entity_id in ("switch.luna_missing_mode", "switch.milo_missing_mode", "switch.neighborhood_watch_any_named_animal_alert",
                       "switch.neighborhood_watch_pests_alert"):
         assert hass.states.get(entity_id) is not None, entity_id
-    assert hass.states.get("switch.neighborhood_watch_any_pet_alert").state == "on"
-    assert hass.states.get("switch.neighborhood_watch_pests_alert_rings").state == "off"
+    assert hass.states.get("switch.neighborhood_watch_any_named_animal_alert").state == "on"
+    assert hass.states.get("switch.neighborhood_watch_pests_alert_critical").state == "off"
     # The switches from before the alert list are gone.
     for entity_id in ("switch.luna_alerts", "switch.milo_critical_alerts", "switch.raccoon_alerts",
                       "switch.garage_critical_alerts_for_anything_here", "switch.neighborhood_watch_pests_critical_alerts"):
         assert hass.states.get(entity_id) is None, entity_id
 
 
-async def test_a_ringing_alert_rings_only_at_its_cameras(hass, watch, freezer):
+async def test_a_ringing_alert_critical_only_at_its_cameras(hass, watch, freezer):
     watch["ai"].say(FIRST, "Raccoon|high|na|na|")
     await trigger(hass, "garage")
     assert level(to(watch["sent"], "bo")[-1]) == "active"  # the ringing one is off: a normal alert
     await later(freezer, 4)
-    await switch(hass, "switch.neighborhood_watch_pests_alert_rings", True)
+    await switch(hass, "switch.neighborhood_watch_pests_alert_critical", True)
     watch["ai"].say(FIRST, "Raccoon|high|na|na|", "Raccoon|high|na|na|")
     await trigger(hass, "yard")
     assert level(to(watch["sent"], "bo")[-1]) == "active"  # not one of its cameras
@@ -193,12 +193,12 @@ async def test_same_visit_updates_quietly_but_pests_alert_again(hass, watch, fre
 
 
 async def test_an_alert_switched_off_but_another_still_covers_it(hass, watch, freezer):
-    await switch(hass, "switch.neighborhood_watch_any_pet_alert", False)
+    await switch(hass, "switch.neighborhood_watch_any_named_animal_alert", False)
     watch["ai"].say(FIRST, "Milo|high|na|na|", "Milo|high|na|na|")
     await trigger(hass, "yard")
     assert watch["sent"] == []
     await add_alert(hass, watch, **GARAGE_RINGS)
-    assert hass.states.get("switch.neighborhood_watch_any_pet_alert").state == "off"  # kept over the reload
+    assert hass.states.get("switch.neighborhood_watch_any_named_animal_alert").state == "off"  # kept over the reload
     await trigger(hass, "garage")
     assert level(to(watch["sent"], "bo")[-1]) == "critical"
 
@@ -207,7 +207,7 @@ async def test_one_person_switches_an_alert_off_for_themselves(hass, watch):
     w = watch["entry"].runtime_data
     pets = next(a for a in w.alert_list if a["what"] == ["pets"])
     await w.async_set_alert(pets["id"], [person(watch, "Bo")], False)
-    assert hass.states.get("switch.neighborhood_watch_any_pet_alert").state == "on"  # Dee and Ann still get it
+    assert hass.states.get("switch.neighborhood_watch_any_named_animal_alert").state == "on"  # Dee and Ann still get it
     watch["ai"].say(FIRST, "Milo|high|na|na|")
     await trigger(hass, "yard")
     assert to(watch["sent"], "bo") == [] and len(to(watch["sent"], "dee")) == 1
@@ -222,7 +222,7 @@ async def test_an_alert_only_for_one_person(hass, watch):
     assert level(to(watch["sent"], "dee")[-1]) == "critical"
     assert level(to(watch["sent"], "bo")[-1]) == "active"  # Bo has only the Any pet one
     # Its switch is Dee's alone: off, and she is back to the normal one.
-    await switch(hass, "switch.neighborhood_watch_any_cat_alert_rings", False)
+    await switch(hass, "switch.neighborhood_watch_any_cat_alert_critical", False)
     assert w.alert_off[made["id"]] == [person(watch, "Dee")]
 
 
@@ -263,7 +263,7 @@ async def test_catch_alls(hass, watch, freezer):
 
 
 async def test_person_switch_turns_their_ringing_alerts_normal(hass, watch):
-    await switch(hass, "switch.neighborhood_watch_bo_s_alerts_can_ring_through_silent_mode", False)
+    await switch(hass, "switch.neighborhood_watch_bo_gets_critical_alerts", False)
     await add_alert(hass, watch, **GARAGE_RINGS)
     watch["ai"].say(FIRST, "Milo|high|na|na|")
     await trigger(hass, "garage")
@@ -308,7 +308,7 @@ async def test_any_of_a_persons_quiet_hours_counts(hass, watch, freezer):
 async def test_an_alert_only_at_its_times_and_days(hass, watch, freezer):
     from homeassistant.util import dt as dt_util
 
-    await switch(hass, "switch.neighborhood_watch_any_pet_alert", False)
+    await switch(hass, "switch.neighborhood_watch_any_named_animal_alert", False)
     today = dt_util.now().weekday()  # it is 22:00
     await add_alert(hass, watch, what=["animal:milo"], where=["*"], start="21:00", end="22:30", days=[today])
     await add_alert(hass, watch, what=["animal:milo"], where=["*"], ring=True, days=[(today + 1) % 7])

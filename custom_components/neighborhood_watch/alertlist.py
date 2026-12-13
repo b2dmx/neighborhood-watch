@@ -29,7 +29,7 @@ from .const import (
 LEVELS = (logic.LOW, logic.MEDIUM, logic.HIGH)
 GROUPS = {
     logic.ANYTHING: "Anything at all",
-    logic.ANY_PET: "Any pet",
+    logic.ANY_PET: "Any named animal",
     logic.ANY_WILDLIFE: "Any wildlife",
     **logic.BUILTIN_TOKENS,
 }

@@ -35,7 +35,7 @@ const NO_DATASET =
 const SAVES = " Saves straight away.";
 // The switch the page shows as a toggle (switch.py), and what it does.
 const MISSING_HINT =
-  "Lost pet? Every possible sighting, at any camera and any hour, rings at full volume for people with Gets missing-mode alerts." + SAVES;
+  "Lost pet? Every possible sighting, at any camera and any hour, is a critical alert at full volume for people with Gets missing-mode alerts." + SAVES;
 const SCHEDULE_HINT =
   "Saved on the vision service itself, not in Home Assistant. The detector's address, mode and threshold are in Local detector above. Times are the NAS's local time." + SAVES;
 const DETECT_HINT = "GPU uses the Intel GPU when it can, and the CPU if it can't (in Trains with too). The detector restarts on it.";
@@ -893,7 +893,7 @@ class NeighborhoodWatchPanel extends HTMLElement {
     const noun = { cameras: "camera", people: "person", animals: "animal" }[kind];
     const head = document.createElement("div");
     head.className = "list-head";
-    head.innerHTML = `<h2>${kind === "animals" ? "Your animals" : cap(kind)}</h2><button class="btn">Add ${noun}</button>`;
+    head.innerHTML = `<h2>${kind === "animals" ? "Named animals" : cap(kind)}</h2><button class="btn">Add ${noun}</button>`;
     head.querySelector("button").addEventListener("click", () => this._edit(kind, null));
     main.append(head);
     const card = document.createElement("div");

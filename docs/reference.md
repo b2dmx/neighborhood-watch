@@ -67,7 +67,7 @@ Afterwards, change anything on the [Neighborhood Watch page](#the-neighborhood-w
 - **Add animal**: animals told apart by name, like your cats. What alerts, and where, is set on the sidebar page's Alerts tab (see [Alerts](#alerts)).
 - **People**: someone who gets alerts: their name, Home Assistant person and phone. Everything else about them (ring sound, quiet places and hours, what they never hear about) is easiest on the sidebar page's **Alerts** tab.
 
-  Each person also has an **"<name>'s alerts can ring through silent mode"** switch, shown on their phone's device (or the Neighborhood Watch device if no phone is found). Off: every alert reaches them as a normal notification.
+  Each person also has an **"<name> gets critical alerts"** switch, shown on their phone's device (or the Neighborhood Watch device if no phone is found). Off: every alert reaches them as a normal notification.
 
 ### The Neighborhood Watch page
 
@@ -142,7 +142,7 @@ Wildlife needs no device per animal. The Neighborhood Watch device has:
 |---|---|
 | Wildlife | The latest wildlife sighting; attribute `kinds` lists every kind seen, each with last seen, where, tonight and this-week counts, whether it's a pest, and its last sighting id (its photo); attribute `unknown` lists unknown cats and dogs the same way, with the coat of their latest sighting (shown on the card under Also seen) |
 | Wildlife on camera / Pest on camera | On for the on-camera window after a sure sighting; attributes `animal` and `camera`. Use them for lights or sounds |
-| "<what> alert" (one per alert on the Alerts tab; "(rings)" when it rings through silent mode) | A switch: on while anyone gets that alert. Off turns it off for everyone it is for; attributes `what`, `where`, `rings` |
+| "<what> alert" (one per alert on the Alerts tab; "(critical)" when it is a critical alert) | A switch: on while anyone gets that alert. Off turns it off for everyone it is for; attributes `what`, `where`, `rings` |
 
 ### Per camera
 
@@ -183,19 +183,21 @@ These join the camera's own device (from its integration, e.g. UniFi Protect), s
 
 The integration sends the alerts itself, to every person you add. What alerts is a list you make on the sidebar page's **Alerts** tab. Pick a person with the circle at the top left, then:
 
-**Alerts** lists every alert that person can get, each with a switch: on, they get it. **Create alert** asks three things:
+**Alerts** lists every alert that person can get, each with a switch: on, they get it. Each row says where, how loud, when and who it is for. **Create alert** shows the alert in one line at the top as you build it, and asks five things:
 
-1. **What:** one or more of: a group (**Any cat** and other kinds you have, **Any pet**, **Any wildlife**, **Anything at all**, with exceptions), one of your animals, a wildlife kind, or **Pests**, **Unknown animals** (a cat or dog that isn't yours), **Other wildlife** and **Unsure motion**.
-2. **Where:** all cameras, or the ones you pick.
-3. **How:** **Ring through silent mode** (on: it ignores the phone's silent mode and Focus; off: a normal alert), **How sure** the answer must be (●○○ any, ●●○ fairly, ●●● very: the same dots the alert shows), and **Every time** or **Once per visit**.
+1. **Alert about:** one or more of: a group (**Any cat** and other kinds you have, **Any named animal**, **Any wildlife**, **Anything at all**, with exceptions), a named animal, **Pests**, **Unknown animals** (a cat or dog without a name), **Other wildlife**, **Unsure motion**, or a wildlife kind (**More wildlife…** shows them all).
+2. **On which cameras:** all cameras, or the ones you pick.
+3. **Who gets it:** everyone to start; tap a person to leave them out.
+4. **When:** **Any time**, or **Set times**: a time window (it may run past midnight, and belongs to the day it starts on) and days of the week.
+5. **How loud:** **Normal** or **Critical** (it sounds even when the phone is silent or in a Focus).
 
-**When** limits an alert to a time window (it may run past midnight) and to days of the week; left alone it is on all day, every day. A window past midnight belongs to the day it starts on. A new alert is for everyone; **Only…** makes it for the people you pick. Tap an alert to change or delete it, or to **Send test** to the person in the circle: it arrives as that alert would right now (ringing or not, held back by their quiet places and hours) and the page says which. When more than one alert covers a sighting, one notification is sent and the strongest setting wins: ringing over normal, every time over once per visit.
+**More options** holds **How sure** the answer must be (●○○ any, ●●○ fairly, ●●● very: the same dots the alert shows) and **Once per visit** or **Every sighting**. Tap an alert to change or delete it, or to **Send test** to the person in the circle: it arrives as that alert would right now (critical or not, held back by their quiet places and hours) and the page says which. When more than one alert covers a sighting, one notification is sent and the strongest setting wins: critical over normal, every sighting over once per visit.
 
-A new setup starts with: any pet, pests (every time), unknown animals and other wildlife, at every camera, none ringing. An older setup's alerts are carried over as they were (an alert whose switch was off is kept, off for everyone).
+A new setup starts with: any named animal, pests (every time), unknown animals and other wildlife, at every camera, none critical. An older setup's alerts are carried over as they were (an alert whose switch was off is kept, off for everyone).
 
-**Settings** is that person's own: the phone alerts go to; **Alerts can ring through silent mode** (off: all of theirs arrive as normal ones); ring sound and volume; whether they get missing-mode alerts; **Never alert them about**; **Quiet places** (zones like work) and **Quiet hours** (as many windows as you like, each on the days you pick: **Add quiet hours**), and whether nothing rings there or no alerts arrive at all. The circle's list also has **Copy <name>'s setup to…**, which gives another person the same alerts and settings (not the name or phone).
+**Settings** is that person's own: the phone alerts go to; **Gets critical alerts** (off: all of theirs arrive as normal ones); whether they get missing-mode alerts; **Quiet places** (zones like work) and **Quiet hours** (as many windows as you like, each on the days you pick: **Add quiet hours**), and whether nothing is critical there or no alerts arrive at all. **More options** holds the critical sound and volume and **Never alert them about**. The circle's list also has **Copy <name>'s setup to…**, which gives another person the same alerts and settings (not the name or phone).
 
-Every alert is also a switch on the Neighborhood Watch device ("Pests alert (rings)"), so you can put one on a dashboard or in an automation; the card's **Alerts that ring** section shows the ringing ones. On an iPhone, allow Critical Alerts for the Home Assistant app in iOS Settings → Notifications.
+Every alert is also a switch on the Neighborhood Watch device ("Pests alert (critical)"), so you can put one on a dashboard or in an automation; the card's **Critical alerts** section shows the critical ones. On an iPhone, allow Critical Alerts for the Home Assistant app in iOS Settings → Notifications.
 
 Then:
 
@@ -352,7 +354,7 @@ The integration installs a **Neighborhood Watch** card, so there's no resource t
 - each animal's photo, where and when it was last seen, whether it's on camera now, and its Missing mode switch. Its photo is its last real one: the newest sighting that was counted, or, when a wrong one is taken away, the newest photo you confirmed as it. Without a recent photo it shows the animal's pixel sprite (its own look, or the ready-made one nearest to its description);
 - wildlife, last night's summary, and each camera's last detection with ✓ / ? buttons (It was… is in To review);
 - **Activity**: the last 7 days, grouped by day, newest first. One line per visit: what was seen (animals, and people or cars when the detector reported them or you answered so), where, when, and about how long, from the first to the last check of it at that camera (checks closer than 10 minutes are one visit; cameras only check on motion, so it is an estimate). Each line says whether you've reviewed it. Tap a photo to enlarge it and correct it: the answer applies to that photo. A card whose sections are picked by hand shows it once **Activity** is ticked;
-- **Alerts that ring**: the alerts that ring through silent mode, each a switch (off = off for everyone);
+- **Critical alerts**: the alerts that are critical, each a switch (off = off for everyone);
 - **Scan a folder**: start a [bulk scan](#bulk-scanning-photos-and-videos) and see the last one's totals.
 
 Its editor picks the sections, the devices to hide and the animals to show under Also seen, and sets the rest:

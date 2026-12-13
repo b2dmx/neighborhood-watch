@@ -297,7 +297,7 @@ def ws_alerts(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
     pests = watch.pests
     what = [
         *({"token": f"{logic.SPECIES_PREFIX}{s}", "label": f"Any {s}", "group": "group"} for s in species),
-        {"token": logic.ANY_PET, "label": "Any pet", "group": "group"},
+        {"token": logic.ANY_PET, "label": "Any named animal", "group": "group"},
         {"token": logic.ANY_WILDLIFE, "label": "Any wildlife", "group": "group"},
         {"token": logic.ANYTHING, "label": "Anything at all", "group": "group"},
         *(

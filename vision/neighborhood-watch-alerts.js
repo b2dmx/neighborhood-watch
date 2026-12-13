@@ -1,6 +1,6 @@
 // The sidebar page's Alerts tab: one line with the person (a circle that opens the list of
 // people), then Settings and Alerts. Settings is that person's own: their phone, whether
-// alerts can ring through silent mode, quiet places and hours. Alerts is the alert list:
+// they get critical alerts, quiet places and hours. Alerts is the alert list:
 // what, where and how, with a switch for whether this person gets each one.
 
 const DOMAIN = "neighborhood_watch";
@@ -42,7 +42,7 @@ const toggleDay = (days, day) => {
   if (!next.length) return null;
   return next.length === 7 ? [] : next;
 };
-const GROUP_TITLES = { group: "Groups", animal: "Your animals", wildlife: "Wildlife", other: "Everything else" };
+const GROUP_TITLES = { group: "Groups", animal: "Named animals", wildlife: "Wildlife", other: "Everything else" };
 const VIEW_KEY = "neighborhood-watch-alerts-view";
 
 export const STYLE = `
@@ -101,7 +101,11 @@ export const STYLE = `
   }
   .pick[aria-pressed=true] { background: var(--nw-accent); color: var(--nw-on-accent); border-color: transparent; }
   .al-edit .toggle, .al-set .toggle { font-size: 14px; }
-  .al-edit h4, .al-set h4 { font-size: 13px; font-weight: 500; color: var(--secondary-text-color); margin: 18px 0 8px; }
+  .al-set h4 { font-size: 13px; font-weight: 500; color: var(--secondary-text-color); margin: 18px 0 8px; }
+  .al-edit h4 { font-size: 15px; font-weight: 500; margin: 22px 0 8px; }
+  .al-edit .al-more { margin-top: 22px; }
+  .al-set .al-more .field:first-of-type { margin-top: 8px; }
+  .al-more summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-size: 14px; font-weight: 500; color: var(--nw-accent, var(--primary-color)); }
   .al-edit h4:first-child { margin-top: 0; }
   .al-edit .seg label, .al-set .seg label { min-height: 40px; display: inline-flex; align-items: center; gap: 6px; }
   .al-set input[type=text], .al-set input[type=time], .al-set select {
@@ -417,7 +421,7 @@ export class AlertsView {
     const on = mine.filter((a) => !a.off.includes(who.id));
     const ringing = who.ring ? on.filter((a) => a.ring).length : 0;
     const summary = `${on.length} of ${mine.length} ${mine.length === 1 ? "alert is" : "alerts are"} on for ${who.name}. ${
-      ringing ? `${ringing} can ring through silent mode.` : who.ring ? "None ring through silent mode." : "None ring: ringing is off in Settings."
+      ringing ? `${ringing} ${ringing === 1 ? "is" : "are"} critical.` : who.ring ? "None are critical." : "None are critical: critical alerts are off in Settings."
     }`;
     body.innerHTML = `<p class="intro" style="margin-top: 0">${esc(summary)}</p>
       <div class="card flush"><ul class="list"></ul></div>
@@ -427,7 +431,7 @@ export class AlertsView {
     const missing = document.createElement("li");
     missing.className = "al-row plain";
     missing.innerHTML = `<span class="text"><div class="name">Missing mode</div>
-      <div class="sub">Any camera · <span class="rings">always rings</span> · while an animal is marked missing</div></span>
+      <div class="sub">Any camera · <span class="rings">always critical</span> · while an animal is marked missing</div></span>
       <label class="switch"><input type="checkbox" aria-label="${esc(who.name)} gets missing mode alerts" ${who.missing_alerts ? "checked" : ""}><span></span></label>`;
     missing.querySelector("input").addEventListener("change", (ev) => this._savePerson(who, { missing_alerts: ev.target.checked }));
     list.append(missing);
@@ -435,11 +439,11 @@ export class AlertsView {
       const li = document.createElement("li");
       li.className = "al-row";
       const sure = alert.what.every((t) => t === "motion") ? "" : ` · <span class="dots" aria-label="${esc((SURE.find(([k]) => k === alert.sure) || SURE[1])[2])}">${dotsOf(alert.sure)}</span>`;
-      const when = whenText(alert) ? ` · ${esc(whenText(alert))}` : "";
+      const forWhom = alert.only?.length ? this.data.people.filter((p) => alert.only.includes(p.id)).map((p) => p.name).join(", ") : "everyone";
       const except = alert.except?.length ? ` · except ${esc(alert.except.map((n) => n.replace(/\b\w/g, (c) => c.toUpperCase())).join(", "))}` : "";
       li.innerHTML = `<button class="item" aria-label="Change the ${esc(alert.label)} alert">
           <span class="text"><div class="name">${esc(alert.label)}</div>
-          <div class="sub">${esc(this._where(alert))}${sure} · ${alert.ring ? `<span class="rings">rings</span>` : "normal"} · ${alert.every ? "every time" : "once per visit"}${when}${except}</div></span></button>
+          <div class="sub">${esc(this._where(alert))}${sure} · ${alert.ring ? `<span class="rings">critical</span>` : "normal"} · ${alert.every ? "every time" : "once per visit"} · ${esc(whenText(alert) || "any time")} · ${esc(forWhom)}${except}</div></span></button>
         <label class="switch"><input type="checkbox" aria-label="${esc(who.name)} gets the ${esc(alert.label)} alert" ${alert.off.includes(who.id) ? "" : "checked"}><span></span></label>`;
       li.querySelector(".item").addEventListener("click", () => this._edit(alert));
       li.querySelector("input").addEventListener("change", async (ev) => {
@@ -472,62 +476,80 @@ export class AlertsView {
   _drawEdit() {
     const d = this.data;
     const a = this.editing.alert;
+    const e = this.editing;
     const groups = ["group", "animal", "wildlife", "other"];
     const anything = a.what.includes(EVERY);
+    // The wildlife list is long: the pests and what's picked show, the rest behind one button.
+    const short = (w) => e.allWild || w.group !== "wildlife" || w.pest || a.what.includes(w.token);
     const whatHtml = groups
       .map((g) => {
         // With "Anything at all" picked the single names are listed once, under Except.
         const items = d.what.filter((w) => w.group === g && (!anything || g === "group"));
         if (!items.length) return "";
+        const more = items.some((w) => !short(w)) ? `<button class="pick" id="al-wild">More wildlife…</button>` : "";
         return `<div class="sub muted" style="font-size: 13px; margin: 10px 0 6px">${GROUP_TITLES[g]}</div><div class="picks">${items
+          .filter(short)
           .map((w) => `<button class="pick" data-what="${esc(w.token)}" aria-pressed="${a.what.includes(w.token)}">${esc(w.label)}${w.pest ? " (pest)" : ""}</button>`)
-          .join("")}</div>`;
+          .join("")}${more}</div>`;
       })
       .join("");
     const all = a.where.includes(EVERY);
     const exceptNames = d.what.filter((w) => w.group !== "group");
     const onlyMotion = a.what.length > 0 && a.what.every((t) => t === "motion");
+    e.timed ??= Boolean(a.start || a.end || a.days.length);
+    const everyone = !a.only.length;
+    const labels = Object.fromEntries(d.what.map((w) => [w.token, w.label]));
+    // The whole alert in one line, kept up to date as you pick.
+    const line = [
+      a.what.length ? a.what.map((t) => labels[t] || t).join(", ") : "Nothing picked yet",
+      a.where.length ? this._where(a) : "no camera",
+      whenText(a) || "any time",
+      everyone ? "everyone" : d.people.filter((p) => a.only.includes(p.id)).map((p) => p.name).join(", "),
+      a.ring ? "critical" : "normal",
+    ].join(" · ");
     this.box.innerHTML = `<style>${STYLE}</style>
       <div class="back"><button id="al-back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${BACK}"/></svg>Alerts</button></div>
-      <h2 tabindex="-1" style="margin: 0 4px 12px">${this.editing.isNew ? "Create alert" : esc(this.editing.label)}</h2>
+      <h2 tabindex="-1" style="margin: 0 4px 6px">${e.isNew ? "Create alert" : esc(e.label)}</h2>
+      <p class="intro" style="margin: 0 4px 12px" aria-live="polite">${esc(line)}</p>
       <div class="card al-edit">
-        <h4>1. What (pick one or more)</h4>${whatHtml}
+        <h4>Alert about</h4>${whatHtml}
         ${anything ? `<div class="sub muted" style="font-size: 13px; margin: 10px 0 6px">Except (optional)</div><div class="picks">${exceptNames
           .map((w) => `<button class="pick" data-except="${esc(w.label.toLowerCase())}" aria-pressed="${a.except.includes(w.label.toLowerCase())}">${esc(w.label)}</button>`)
           .join("")}</div>` : ""}
-        <h4>2. Where</h4>
+        <h4>On which cameras</h4>
         <div class="picks"><button class="pick" data-where="${EVERY}" aria-pressed="${all}">All cameras</button>${d.cameras
           .map((c) => `<button class="pick" data-where="${esc(c.slug)}" aria-pressed="${!all && a.where.includes(c.slug)}">${esc(c.name)}</button>`)
           .join("")}</div>
-        <h4>3. How</h4>
-        <div class="toggle"><span class="text"><div>Ring through silent mode</div>
-          <div class="hint">On: it ignores the phone's silent mode and Focus. Off: it respects them, as a normal alert.</div></span>
-          <label class="switch"><input type="checkbox" id="al-ring" aria-label="Ring through silent mode" ${a.ring ? "checked" : ""}><span></span></label></div>
-        ${onlyMotion ? "" : `<div class="row" style="margin-top: 16px"><span class="label" id="al-sure-l">How sure</span>
-          <div class="seg" role="radiogroup" aria-labelledby="al-sure-l">${SURE.map(
-            ([k, dots, text]) => `<label><input type="radio" name="al-sure" value="${k}" ${a.sure === k ? "checked" : ""}><span class="dots" aria-hidden="true">${dots}</span>${text}</label>`
-          ).join("")}</div></div>`}
-        <div class="row"><span class="label" id="al-rep-l">Repeat</span>
-          <div class="seg" role="radiogroup" aria-labelledby="al-rep-l">
-            <label><input type="radio" name="al-every" value="1" ${a.every ? "checked" : ""}>Every time</label>
-            <label><input type="radio" name="al-every" value="" ${a.every ? "" : "checked"}>Once per visit</label></div></div>
-        <div class="hint">Once per visit: later sightings in the same visit update the alert without a sound. How long a visit lasts is each camera's Cooldown.</div>
-        <h4>4. When</h4>
-        <div class="group"><input type="time" id="al-from" aria-label="Only from" value="${esc((a.start || "").slice(0, 5))}">
-          <span>to</span><input type="time" id="al-to" aria-label="Only until" value="${esc((a.end || "").slice(0, 5))}">
-          ${a.start || a.end ? `<button class="btn quiet" id="al-anytime">Any time</button>` : ""}</div>
-        ${dayPicks(a.days, "data-day")}
-        <div class="hint">Leave the times empty for all day. Days that are off: no alert that day. Missing mode ignores this.</div>
         <h4>Who gets it</h4>
-        <div class="seg" role="radiogroup" aria-label="Who gets it">
-          <label><input type="radio" name="al-only" value="" ${a.only.length ? "" : "checked"}>Everyone</label>
-          <label><input type="radio" name="al-only" value="1" ${a.only.length ? "checked" : ""}>Only…</label></div>
-        ${a.only.length ? `<div class="picks" style="margin-top: 10px">${d.people
-          .map((p) => `<button class="pick" data-only="${esc(p.id)}" aria-pressed="${a.only.includes(p.id)}">${esc(p.name)}</button>`)
-          .join("")}</div>` : ""}
+        <div class="picks">${d.people
+          .map((p) => `<button class="pick" data-only="${esc(p.id)}" aria-pressed="${everyone || a.only.includes(p.id)}">${esc(p.name)}</button>`)
+          .join("")}</div>
+        <h4>When</h4>
+        <div class="seg" role="radiogroup" aria-label="When">
+          <label><input type="radio" name="al-timed" value="" ${e.timed ? "" : "checked"}>Any time</label>
+          <label><input type="radio" name="al-timed" value="1" ${e.timed ? "checked" : ""}>Set times</label></div>
+        ${e.timed ? `<div class="group" style="margin-top: 10px"><input type="time" id="al-from" aria-label="From" value="${esc((a.start || "").slice(0, 5))}">
+          <span>to</span><input type="time" id="al-to" aria-label="Until" value="${esc((a.end || "").slice(0, 5))}"></div>
+        ${dayPicks(a.days, "data-day")}
+        <div class="hint">No times: all day, on the days picked.</div>` : ""}
+        <h4>How loud</h4>
+        <div class="seg" role="radiogroup" aria-label="How loud">
+          <label><input type="radio" name="al-ring" value="" ${a.ring ? "" : "checked"}>Normal</label>
+          <label><input type="radio" name="al-ring" value="1" ${a.ring ? "checked" : ""}>Critical</label></div>
+        <div class="hint">Critical sounds even when the phone is silent.</div>
+        <details class="al-more" ${e.more ? "open" : ""}><summary>More options</summary>
+          ${onlyMotion ? "" : `<div class="row" style="margin-top: 12px"><span class="label" id="al-sure-l">How sure it must be</span>
+            <div class="seg" role="radiogroup" aria-labelledby="al-sure-l">${SURE.map(
+              ([k, dots, text]) => `<label><input type="radio" name="al-sure" value="${k}" ${a.sure === k ? "checked" : ""}><span class="dots" aria-hidden="true">${dots}</span>${text}</label>`
+            ).join("")}</div></div>`}
+          <div class="row"><span class="label" id="al-rep-l">Repeat</span>
+            <div class="seg" role="radiogroup" aria-labelledby="al-rep-l">
+              <label><input type="radio" name="al-every" value="" ${a.every ? "" : "checked"}>Once per visit</label>
+              <label><input type="radio" name="al-every" value="1" ${a.every ? "checked" : ""}>Every sighting</label></div></div>
+        </details>
       </div>
       <div class="al-foot">
-        ${this.editing.isNew ? "" : `<button class="btn danger left" id="al-delete">Delete</button>
+        ${e.isNew ? "" : `<button class="btn danger left" id="al-delete">Delete</button>
         ${this.who ? `<button class="btn quiet" id="al-test">Send test to ${esc(this.who.name)}</button>` : ""}`}
         <button class="btn quiet" id="al-cancel">Cancel</button>
         <button class="btn" id="al-save"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${CHECK}"/></svg>Save</button>
@@ -560,36 +582,44 @@ export class AlertsView {
     }
     for (const b of this.box.querySelectorAll("[data-only]")) {
       b.addEventListener("click", () => {
-        const next = toggle(a.only, b.dataset.only);
-        if (!next.length) return; // "Only…" with nobody would be an alert for no one
-        a.only = next;
+        // Nobody stored means everyone, and everyone picked is stored as nobody again.
+        const next = toggle(everyone ? d.people.map((p) => p.id) : a.only, b.dataset.only);
+        if (!next.length) return this.toast("Someone has to get it. To stop it for everyone, delete the alert.");
+        a.only = next.length === d.people.length ? [] : next;
         redraw(`[data-only="${CSS.escape(b.dataset.only)}"]`);
       });
     }
-    this.box.querySelector("#al-ring").addEventListener("change", (ev) => (a.ring = ev.target.checked));
-    for (const r of this.box.querySelectorAll("[name=al-sure]")) r.addEventListener("change", () => (a.sure = r.value));
-    for (const r of this.box.querySelectorAll("[name=al-every]")) r.addEventListener("change", () => (a.every = Boolean(r.value)));
-    for (const r of this.box.querySelectorAll("[name=al-only]")) {
+    for (const r of this.box.querySelectorAll("[name=al-ring]")) {
       r.addEventListener("change", () => {
-        a.only = r.value ? [this.who?.id].filter(Boolean) : [];
-        redraw(`[name=al-only][value="${r.value}"]`);
+        a.ring = Boolean(r.value);
+        redraw(`[name=al-ring][value="${r.value}"]`);
       });
     }
+    for (const r of this.box.querySelectorAll("[name=al-timed]")) {
+      r.addEventListener("change", () => {
+        e.timed = Boolean(r.value);
+        if (!e.timed) [a.start, a.end, a.days] = [null, null, []];
+        redraw(`[name=al-timed][value="${r.value}"]`);
+      });
+    }
+    this.box.querySelector("#al-wild")?.addEventListener("click", () => {
+      e.allWild = true;
+      redraw("[data-what]");
+    });
+    const more = this.box.querySelector(".al-more");
+    more.addEventListener("toggle", () => (e.more = more.open));
+    for (const r of this.box.querySelectorAll("[name=al-sure]")) r.addEventListener("change", () => (a.sure = r.value));
+    for (const r of this.box.querySelectorAll("[name=al-every]")) r.addEventListener("change", () => (a.every = Boolean(r.value)));
     const time = (id) => {
       const v = this.box.querySelector(id).value;
       return v ? `${v}:00` : null;
     };
-    for (const id of ["#al-from", "#al-to"]) {
+    for (const id of e.timed ? ["#al-from", "#al-to"] : []) {
       this.box.querySelector(id).addEventListener("change", () => {
-        const had = Boolean(a.start || a.end);
         [a.start, a.end] = [time("#al-from"), time("#al-to")];
-        if (had !== Boolean(a.start || a.end)) redraw(id); // the Any time button comes or goes
+        redraw(id); // the line at the top
       });
     }
-    this.box.querySelector("#al-anytime")?.addEventListener("click", () => {
-      a.start = a.end = null;
-      redraw("#al-from");
-    });
     for (const b of this.box.querySelectorAll("[data-day]")) {
       b.addEventListener("click", () => {
         const next = toggleDay(a.days, Number(b.dataset.day));
@@ -607,11 +637,11 @@ export class AlertsView {
         const text = !r.sent
           ? `Not sent: ${who.name} is in a quiet place or quiet hours set to no alerts at all.`
           : r.rings
-            ? `Sent to ${who.name}'s phone. It rings through silent mode.`
+            ? `Sent to ${who.name}'s phone as a critical alert.`
             : r.why === "quiet"
               ? `Sent to ${who.name}'s phone as a normal alert: they are in a quiet place or quiet hours.`
               : r.why === "person"
-                ? `Sent to ${who.name}'s phone as a normal alert: ringing is off in their Settings.`
+                ? `Sent to ${who.name}'s phone as a normal alert: critical alerts are off in their Settings.`
                 : `Sent to ${who.name}'s phone as a normal alert.`;
         this.toast(text);
       } catch (err) {
@@ -684,20 +714,22 @@ export class AlertsView {
     body.innerHTML = `<div class="card al-set">
         <div class="field"><label class="label" for="al-phone">Alerts go to</label>
           <select id="al-phone">${phones.map((p) => `<option value="${esc(p.service)}" ${p.service === who.notify_service ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></div>
-        <div class="toggle"><span class="text"><div>Alerts can ring through silent mode</div>
-          <div class="hint">Off: every alert respects ${esc(who.name)}'s silent mode and arrives as a normal one.</div></span>
-          <label class="switch"><input type="checkbox" id="al-ringer" aria-label="Alerts can ring through silent mode" ${who.ring ? "checked" : ""}><span></span></label></div>
-        <div class="field"><span class="label">Ring sound and volume</span>
-          <div class="group"><input type="text" id="al-sound" aria-label="Ring sound (iPhone)" value="${esc(who.critical_sound)}" size="14">
-          <input type="range" id="al-volume" aria-label="Ring volume" min="0.1" max="1" step="0.1" value="${Number(who.critical_volume) || 0.7}">
-          <span id="al-volume-out" class="muted">${Math.round((Number(who.critical_volume) || 0.7) * 100)}%</span></div>
-          <div class="hint">The sound is a file name from the iPhone app, or default; Android ignores it. Missing mode always rings at full volume.</div></div>
+        <div class="toggle"><span class="text"><div>Gets critical alerts</div>
+          <div class="hint">Off: every alert arrives as a normal one.</div></span>
+          <label class="switch"><input type="checkbox" id="al-ringer" aria-label="Gets critical alerts" ${who.ring ? "checked" : ""}><span></span></label></div>
         <div class="toggle"><span class="text"><div>Gets missing mode alerts</div>
-          <div class="hint">While an animal is marked missing, every possible sighting rings for ${esc(who.name)}.</div></span>
+          <div class="hint">While an animal is marked missing, every possible sighting is a critical alert for ${esc(who.name)}.</div></span>
           <label class="switch"><input type="checkbox" id="al-missing" aria-label="Gets missing mode alerts" ${who.missing_alerts ? "checked" : ""}><span></span></label></div>
+        <details class="al-more" ${this._setMore ? "open" : ""}><summary>More options</summary>
+        <div class="field"><span class="label">Critical sound and volume</span>
+          <div class="group"><input type="text" id="al-sound" aria-label="Critical sound (iPhone)" value="${esc(who.critical_sound)}" size="14">
+          <input type="range" id="al-volume" aria-label="Critical volume" min="0.1" max="1" step="0.1" value="${Number(who.critical_volume) || 0.7}">
+          <span id="al-volume-out" class="muted">${Math.round((Number(who.critical_volume) || 0.7) * 100)}%</span></div>
+          <div class="hint">The sound is a file name from the iPhone app, or default; Android ignores it. Missing mode is always at full volume.</div></div>
         <div class="field"><span class="label">Never alert ${esc(who.name)} about</span>
           <div class="picks">${subjects.map((w) => `<button class="pick" data-mute="${esc(w.label.toLowerCase())}" aria-pressed="${who.muted.includes(w.label.toLowerCase())}">${esc(w.label)}</button>`).join("")}</div>
           <div class="hint">Whatever the alerts say. Missing mode alerts still arrive.</div></div>
+        </details>
       </div>
       <h3 style="margin: 0 4px 12px">Quiet</h3>
       <div class="card al-set">
@@ -716,12 +748,13 @@ export class AlertsView {
           <button class="btn quiet" id="al-add-hours" style="margin-top: 10px">Add quiet hours</button></div>
         <div class="field"><span class="label" id="al-mode-l">In a quiet place or during quiet hours</span>
           <div class="seg" role="radiogroup" aria-labelledby="al-mode-l">
-            <label><input type="radio" name="al-mode" value="normal" ${who.quiet_mode === "none" ? "" : "checked"}>Nothing rings</label>
+            <label><input type="radio" name="al-mode" value="normal" ${who.quiet_mode === "none" ? "" : "checked"}>No critical alerts</label>
             <label><input type="radio" name="al-mode" value="none" ${who.quiet_mode === "none" ? "checked" : ""}>No alerts at all</label></div>
-          <div class="hint">Nothing rings: alerts that would ring arrive as normal ones. Missing mode alerts always arrive, as normal ones.</div></div>
+          <div class="hint">No critical alerts: they arrive as normal ones. Missing mode alerts always arrive, as normal ones.</div></div>
       </div>
       <div class="al-foot"><button class="btn quiet" id="al-more">Name, person or remove</button></div>`;
     const $ = (id) => body.querySelector(`#${id}`);
+    body.querySelector(".al-more").addEventListener("toggle", (ev) => (this._setMore = ev.target.open));
     $("al-phone").addEventListener("change", (ev) => this._savePerson(who, { notify_service: ev.target.value }));
     $("al-ringer").addEventListener("change", (ev) => this._savePerson(who, {}, ev.target.checked));
     $("al-missing").addEventListener("change", (ev) => this._savePerson(who, { missing_alerts: ev.target.checked }));

@@ -55,18 +55,20 @@
   }
   /* On a phone the links are a menu that slides in from the side, and the page shows one group
      of cards at a time instead of one long scroll. */
-  .mobilebar, .scrim, .jump .brand { display: none; }
-  main.tabbed section.card.off { display: none; }
-  main.tabbed .mobilebar {
-    display: flex; align-items: center; gap: 12px; position: sticky; top: 0; z-index: 5;
-    margin: 0 -16px 16px; padding: calc(8px + env(safe-area-inset-top)) 16px 8px; background: var(--bg);
-    font-size: 18px; font-weight: 500;
+  #menu-btn, .scrim, .jump .brand { display: none; }
+  main.tabbed section.card.off, main.tabbed:not([data-at="settings"]) footer { display: none; }
+  /* The top row stays put: the menu button, the logo, the detector's state. */
+  main.tabbed header {
+    position: sticky; top: 0; z-index: 5; margin: 0 -16px 16px;
+    padding: calc(8px + env(safe-area-inset-top)) 16px 8px; background: var(--bg);
   }
-  main.tabbed .mobilebar button {
+  main.tabbed #menu-btn {
     flex: none; width: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
     background: var(--chip); color: var(--text);
   }
-  main.tabbed .mobilebar svg { width: 24px; height: 24px; fill: currentColor; }
+  #menu-btn svg { width: 24px; height: 24px; fill: currentColor; }
+  main.tabbed h1 img { height: 44px; }
+  main.tabbed .jump .brand img { height: 40px; width: auto; display: block; }
   main.tabbed .jump {
     position: fixed; z-index: 40; left: 0; top: 0; bottom: 0; width: min(280px, 85vw); margin: 0;
     padding: calc(16px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
@@ -83,7 +85,8 @@
   footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 24px; }
   body.modal-open { overflow: hidden; }
   header { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
-  h1 { font-size: 32px; font-weight: 500; margin: 0; flex: 1; line-height: 1.2; }
+  h1 { margin: 0; flex: 1; min-width: 0; line-height: 0; }
+  h1 img { height: 56px; width: auto; max-width: 100%; object-fit: contain; object-position: left; }
   h2 { font-size: 16px; font-weight: 500; margin: 0 0 12px; }
   .card {
     background: var(--surface); border-radius: 12px;
@@ -154,8 +157,6 @@
   .better { color: var(--good); } .worse { color: var(--bad); }
   .empty { color: var(--muted); }
   .error { color: var(--bad); margin-top: 8px; font-size: 14px; }
-  /* The rainbow under "vision", as in the logo. */
-  h1 .word { display: inline-block; padding-bottom: 5px; background: linear-gradient(90deg, #ad1f1f 0% 12.5%, #ad5a1f 12.5% 25%, #ad951f 25% 37.5%, #4eae1e 37.5% 50%, #1fae7f 50% 62.5%, #1f7fae 62.5% 75%, #371fae 75% 87.5%, #961fae 87.5% 100%) left bottom / 100% 4px no-repeat; }
   .photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 12px; }
   .ph { position: relative; padding: 0; min-height: 0; border-radius: 12px; overflow: hidden; background: var(--chip); color: var(--text); text-align: left; display: block; }
   .ph img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: var(--bg); }
@@ -219,14 +220,11 @@
 <body>
 <main>
   <header>
-    <h1>Neighborhood Watch <span class="word">vision</span></h1>
+    <button id="menu-btn" aria-controls="jump" aria-expanded="false" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z"/></svg></button>
+    <h1><picture><source media="(prefers-color-scheme: dark)" srcset="logo-light.png"><img src="logo.png" alt="Neighborhood Watch vision" width="1762" height="480"></picture></h1>
     <span class="chip" id="state"><span class="dot"></span><span>Connecting…</span></span>
   </header>
 
-  <div class="mobilebar">
-    <button id="menu-btn" aria-controls="jump" aria-expanded="false" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z"/></svg></button>
-    <span id="tab-title"></span>
-  </div>
   <nav class="jump" id="jump" aria-label="Sections"></nav>
   <div class="scrim" id="scrim" hidden></div>
 
@@ -262,7 +260,7 @@
 
   <section class="card" id="ref-card" hidden data-tab="photos">
     <h2>Reference photos</h2>
-    <div class="hint" style="margin: -6px 0 6px">The AI compares each camera photo with these. Pick one clear photo of each of your animals: these are its largest and sharpest answered ones. It replaces the one it has.</div>
+    <div class="hint" style="margin: -6px 0 6px">The AI compares each camera photo with these. Pick one clear photo of each named animal: these are its largest and sharpest answered ones. It replaces the one it has.</div>
     <div class="row"><select id="ref-name" aria-label="Animal"></select><button class="quiet" id="ref-show">Show its best photos</button></div>
     <div class="photo-grid ref-grid" id="ref-grid"></div>
     <div class="row" style="justify-content: space-between"><span class="hint" id="ref-state"></span><button id="ref-use" hidden disabled>Use as reference photo</button></div>
@@ -1052,11 +1050,11 @@ phone.addEventListener("change", () => {
 });
 function showJump() {
   document.querySelector("main").classList.toggle("tabbed", phone.matches);
+  document.querySelector("main").dataset.at = tab;
   for (const c of cards) c.classList.toggle("off", phone.matches && c.dataset.tab !== tab);
   if (phone.matches) {
     $("jump").setAttribute("aria-label", "Menu");
-    $("tab-title").textContent = TABS.find(([id]) => id === tab)[1];
-    $("jump").innerHTML = '<span class="brand">Neighborhood Watch</span>' + TABS.map(([id, label]) => `<a href="#${id}" data-tab="${id}"${id === tab ? ' aria-current="true"' : ""}>${label}</a>`).join("");
+    $("jump").innerHTML = '<span class="brand">' + document.querySelector("h1 picture").outerHTML + "</span>" + TABS.map(([id, label]) => `<a href="#${id}" data-tab="${id}"${id === tab ? ' aria-current="true"' : ""}>${label}</a>`).join("");
     return;
   }
   $("jump").setAttribute("aria-label", "Sections");

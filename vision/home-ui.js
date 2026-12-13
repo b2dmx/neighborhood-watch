@@ -16,7 +16,7 @@ const MENUS = [
   { id: "alerts_menu", label: "Alerts and people" },
   { id: "ai_menu", label: "AI and detector" },
 ];
-let overview = null, page = null, note = "", busy = false;
+let overview = null, page = null, note = "", busy = false, retry = 0;
 
 async function ask(body) {
   const r = await fetch("home/ask", {
@@ -173,10 +173,13 @@ function showAlerts() {
       if (opened.flow_id) await go({ kind: "step", flow_id: opened.flow_id, choice: "alerts_menu" });
     });
   }
+  // Not connected (Home Assistant restarting, say): ask again by itself until it is.
+  clearTimeout(retry);
+  if (page?.offline) retry = setTimeout(() => page?.offline && !busy && go({ kind: "overview" }), 10000);
   const why = page?.offline
-    ? "Home Assistant isn't connected. See Home Assistant settings below."
+    ? "Home Assistant isn't connected. Trying again every few seconds. More under Home Assistant settings."
     : page?.password
-      ? "Enter the password under Home Assistant settings below."
+      ? "Enter the password under Home Assistant settings."
       : page?.error || "Asking Home Assistant…";
   unmountAlerts(alertsHost, esc(why));
 }

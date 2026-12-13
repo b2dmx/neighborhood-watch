@@ -269,6 +269,6 @@ export const sectionMethods = {
         return `<button class="chip ${s.state === "on" ? "alarm" : ""}" data-toggle="${esc(id)}" aria-pressed="${s.state === "on"}">${esc(s.attributes.what)}${esc(where)}</button>`;
       });
     if (!chips.length) return "";
-    return `<div class="section"><h2>Alerts that ring</h2><div class="muted small">On = it rings even in silent mode. Off = off for everyone.</div><div class="chips">${chips.join("")}</div></div>`;
+    return `<div class="section"><h2>Critical alerts</h2><div class="muted small">On = it sounds even when the phone is silent. Off = off for everyone.</div><div class="chips">${chips.join("")}</div></div>`;
   },
 };
