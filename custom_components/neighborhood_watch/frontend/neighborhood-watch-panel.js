@@ -9,12 +9,23 @@
 
 const DOMAIN = "neighborhood_watch";
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-// The wording shared with the vision service's own page (fetched with this page's version).
-const {
-  DAYS, cap, hourName, devName, stageText, progress, historyRows, PROMOTION_RULE, HISTORY_HEAD,
-} = await import(new URL("./neighborhood-watch-detector.js" + new URL(import.meta.url).search, import.meta.url).href);
-// The Alerts tab: the alert list and each person's settings.
-const { AlertsView } = await import(new URL("./neighborhood-watch-alerts.js" + new URL(import.meta.url).search, import.meta.url).href);
+// The wording shared with the vision service's own page, and the Alerts tab (the alert list
+// and each person's settings). Both are fetched with this page's version when the page first
+// opens, not while this file loads: a file that waits at its top level can leave Home
+// Assistant's own load of the page hanging on some browsers, and the page stays blank.
+let DAYS, cap, hourName, devName, stageText, progress, historyRows, PROMOTION_RULE, HISTORY_HEAD, AlertsView;
+const beside = (name) => new URL(`./${name}` + new URL(import.meta.url).search, import.meta.url).href;
+let parts;
+const loadParts = () =>
+  (parts ||= Promise.all([import(beside("neighborhood-watch-detector.js")), import(beside("neighborhood-watch-alerts.js"))])
+    .then(([detector, alerts]) => {
+      ({ DAYS, cap, hourName, devName, stageText, progress, historyRows, PROMOTION_RULE, HISTORY_HEAD } = detector);
+      ({ AlertsView } = alerts);
+    })
+    .catch((err) => {
+      parts = null; // try again the next time the page opens
+      throw err;
+    }));
 const MENU = "M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z";
 const BACK = "M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z";
 const CHEVRON = "M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z";
@@ -599,6 +610,13 @@ class NeighborhoodWatchPanel extends HTMLElement {
 
   async _start() {
     this._shell();
+    try {
+      await loadParts();
+    } catch (err) {
+      this.shadowRoot.getElementById("nw-main").innerHTML =
+        '<span class="muted">Part of this page didn\'t load. Reload the page to try again.</span>';
+      return;
+    }
     if (!this.localize) {
       // The forms' labels, explanations and choices are the integration's own translations.
       for (const category of ["options", "config_subentries", "selector"]) {
@@ -716,6 +734,7 @@ class NeighborhoodWatchPanel extends HTMLElement {
   }
 
   _showTab() {
+    if (!AlertsView) return; // a tab picked while the page is still loading: _start shows it
     clearTimeout(this._timer);
     this._closeForms();
     this._editing = null;

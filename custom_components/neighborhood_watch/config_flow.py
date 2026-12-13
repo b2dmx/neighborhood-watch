@@ -90,7 +90,6 @@ from .const import (
     CONF_EARLY_ALERT,
     CONF_HEDGE_SECONDS,
     CONF_PAGE_PASSWORD,
-    CONF_PAGE_SETTINGS,
     EARLY_ALERT_MODES,
     CONF_MISSING_ALERTS,
     CONF_MUTED,
@@ -1187,7 +1186,6 @@ class WatchOptionsFlow(OptionsFlow):
                     ),
                     vol.Required("page", default={}): _section(
                         {
-                            vol.Required(CONF_PAGE_SETTINGS, default=values[CONF_PAGE_SETTINGS]): BOOL,
                             vol.Optional(
                                 CONF_PAGE_PASSWORD,
                                 description={"suggested_value": values[CONF_PAGE_PASSWORD] or None},

@@ -73,8 +73,7 @@ EARLY_ANY = "any"
 EARLY_ALERT_MODES = [EARLY_USUAL, EARLY_ANY, EARLY_OFF]
 EARLY_MIN_ACCURACY = 0.75  # ...on the test photos of the last training round
 EARLY_MIN_PHOTOS = 10  # ...measured on at least this many
-# Managing the settings from the detector's own page (off until turned on).
-CONF_PAGE_SETTINGS = "page_settings"
+# The detector's own page manages the settings too; this password guards it (empty: none).
 CONF_PAGE_PASSWORD = "page_password"
 # A first-look model that hasn't answered after this long: the next free one is asked too.
 CONF_HEDGE_SECONDS = "hedge_seconds"
@@ -149,7 +148,6 @@ DEFAULT_OPTIONS: dict = {
     CONF_DATASET_GB: 5,
     CONF_DATASET_FULL: False,
     CONF_DETECTOR_URL: "",
-    CONF_PAGE_SETTINGS: False,
     CONF_PAGE_PASSWORD: "",
     CONF_DETECTOR_MODE: DETECTOR_SHADOW,
     CONF_DETECTOR_MIN: 0.2,

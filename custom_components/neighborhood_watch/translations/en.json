@@ -308,12 +308,10 @@
           "page": {
             "name": "Settings on the detector's page",
             "data": {
-              "page_settings": "Manage Neighborhood Watch from that page",
               "page_password": "Password (optional)"
             },
             "data_description": {
-              "page_settings": "Cameras, animals, people, alerts and every other setting can then be changed on the vision page too. Without a password, anyone on your network who opens that page can change them. Home Assistant asks the page for changes; the page holds no sign-in to Home Assistant.",
-              "page_password": "Asked on the vision page before anything is shown. It travels over your own network unencrypted. Empty: no password."
+              "page_password": "Cameras, animals, people, alerts and every other setting can be changed on the vision page too. Set a password and the page asks for it before anything is shown; without one, anyone on your network who opens that page can change them. It travels over your own network unencrypted. Home Assistant asks the page for changes; the page holds no sign-in to Home Assistant."
             }
           }
         }

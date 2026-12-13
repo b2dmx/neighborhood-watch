@@ -111,7 +111,7 @@ function draw() {
   if (!page) {
     root.innerHTML = `${say}<div class="hint">Asking Home Assistant…</div>`;
   } else if (page.offline) {
-    root.innerHTML = `<div class="hint">Home Assistant isn't connected. In Home Assistant: Neighborhood Watch → Configure → AI and detector → Local detector → <b>Settings on the detector's page</b>, and turn it on.</div><div class="row end"><button class="quiet" data-home>Try again</button></div>`;
+    root.innerHTML = `<div class="hint">Home Assistant isn't connected. In Home Assistant: Neighborhood Watch → Configure → AI and detector → Local detector, and check that <b>the detector's address</b> is this page's address.</div><div class="row end"><button class="quiet" data-home>Try again</button></div>`;
   } else if (page.password) {
     root.innerHTML = `<form class="field" data-login><label class="label" for="h-pass">Password (set in Home Assistant)</label><input type="password" id="h-pass" autocomplete="current-password">${page.error ? `<div class="error" role="alert">${esc(page.error)}</div>` : ""}<div class="row end"><button>Open settings</button></div></form>`;
   } else if (page.menu) {
@@ -167,7 +167,7 @@ async function go(body, { keep = false } = {}) {
 function showAlerts() {
   if (overview) {
     return mountAlerts(alertsHost, ask, async () => {
-      root.closest("section").scrollIntoView({ behavior: "smooth" });
+      window.showCard(root.closest("section"));
       if (page?.flow_id) home();
       const opened = await ask({ kind: "start", flow: "options" }).catch((err) => ({ error: err.message }));
       if (opened.flow_id) await go({ kind: "step", flow_id: opened.flow_id, choice: "alerts_menu" });

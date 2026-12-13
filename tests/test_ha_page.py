@@ -15,7 +15,7 @@ URL = "http://vision:8765"
 async def _page(hass, watch, password: str = ""):
     """The page turned on (its background poll stopped: requests are handed over directly)."""
     entry = watch["entry"]
-    options = {**entry.options, "detector_url": URL, "page_settings": True, "page_password": password}
+    options = {**entry.options, "detector_url": URL, "page_password": password}
     hass.config_entries.async_update_entry(entry, options=options)
     await hass.async_block_till_done()
     async_stop_bridge(hass, entry.entry_id)
@@ -37,10 +37,10 @@ def _field(page, *path):
     return found
 
 
-async def test_it_does_nothing_until_turned_on(hass, watch):
+async def test_it_does_nothing_without_the_detectors_address(hass, watch):
     entry = watch["entry"]
     reply = await PageBridge(hass, entry.entry_id).handle({"body": {"kind": "overview"}})
-    assert "turned off" in reply["error"] and not hass.data.get(DATA)
+    assert "no address" in reply["error"] and not hass.data.get(DATA)
 
 
 async def test_the_overview_lists_animals_and_only_its_own_switches(hass, watch):
@@ -123,7 +123,7 @@ async def test_the_password_is_checked_here_and_never_sent_back(hass, watch):
     # Saved with the field left empty: the password stays.
     data = {
         "detector_url": URL, "detector_use": "names",
-        "page": {"page_settings": True}, "fine_tuning": {"detector_min": 0.2},
+        "page": {}, "fine_tuning": {"detector_min": 0.2},
     }
     done = await ask("step", flow_id=form["flow_id"], data=data)
     assert done.get("saved") is True, done

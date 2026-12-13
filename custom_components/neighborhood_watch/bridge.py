@@ -30,7 +30,6 @@ from homeassistant.helpers.storage import Store
 from .const import (
     CONF_DETECTOR_URL,
     CONF_PAGE_PASSWORD,
-    CONF_PAGE_SETTINGS,
     DOMAIN,
     SUBENTRY_ANIMAL,
 )
@@ -46,7 +45,7 @@ DATA = f"{DOMAIN}_page_bridge"
 
 
 def _enabled(entry: ConfigEntry | None) -> bool:
-    return bool(entry and entry.options.get(CONF_PAGE_SETTINGS) and entry.options.get(CONF_DETECTOR_URL))
+    return bool(entry and entry.options.get(CONF_DETECTOR_URL))
 
 
 def async_setup_bridge(hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -129,7 +128,7 @@ class PageBridge:
     async def handle(self, request: dict[str, Any]) -> dict[str, Any]:
         entry = self.hass.config_entries.async_get_entry(self.entry_id)
         if not _enabled(entry):
-            return {"error": "Managing settings from this page is turned off in Home Assistant."}
+            return {"error": "Home Assistant has no address for this page. Set it under Configure → AI and detector → Local detector."}
         if refused := self._check_password(entry, str(request.get("password") or "")):
             return refused
         body = request.get("body") or {}

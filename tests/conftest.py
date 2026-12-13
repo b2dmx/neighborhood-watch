@@ -32,6 +32,18 @@ if HAS_HA:
         with patch("custom_components.neighborhood_watch.engine.ai.NO_ANSWER_RETRY_SECONDS", 0):
             yield
 
+    @pytest.fixture(autouse=True)
+    def no_page_poll():
+        # With a detector address set, Home Assistant keeps asking the detector's page for
+        # requests. Tests hand requests over directly, so that background loop stays off.
+        from unittest.mock import patch  # noqa: PLC0415
+
+        async def nothing(self):
+            return None
+
+        with patch("custom_components.neighborhood_watch.bridge.PageBridge.run", nothing):
+            yield
+
 
 def pytest_ignore_collect(collection_path, config):
     if not HAS_HA and collection_path.name.startswith("test_ha_"):
