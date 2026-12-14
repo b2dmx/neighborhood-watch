@@ -44,7 +44,7 @@ from aiohttp import web
 from PIL import Image, UnidentifiedImageError
 
 
-VERSION = "0.45.4"  # shown in the page's credits; a test keeps it the same as the integration's
+VERSION = "0.45.5"  # shown in the page's credits; a test keeps it the same as the integration's
 MODEL_DIR = Path(os.environ.get("NW_MODEL", "/models/megadetector"))
 DECODE_PIXELS = 3_100_000  # decode no bigger than about this: enough detail for the tiles
 SCAN_ROOT = Path(os.environ.get("NW_SCAN_ROOT", "/scan"))

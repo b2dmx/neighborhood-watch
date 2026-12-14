@@ -43,7 +43,8 @@
   }
   .jump a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   /* The links are a menu at the side, and the page shows one group of cards at a time, never
-     one long scroll. On a phone the menu slides in; on a wide screen it is always there. */
+     one long scroll. On a phone the menu slides in; on a wide screen it stays open until the
+     menu button folds it away. */
   #menu-btn, .scrim, .jump .brand { display: none; }
   main.tabbed section.card.off, main.tabbed:not([data-at="settings"]) footer { display: none; }
   /* The top row stays put: the menu button, the logo, the detector's state. */
@@ -73,11 +74,12 @@
   body.menu-open { overflow: hidden; }
   @media (min-width: 700px) {
     body { padding-left: 280px; }
+    body.menu-collapsed { padding-left: 0; }
     main.tabbed .jump { transform: none; visibility: visible; transition: none; box-shadow: none; border-right: 1px solid var(--chip); }
-    main.tabbed #menu-btn { display: none; }
-    /* The logo is in the menu; the heading stays for screen readers. */
-    main.tabbed h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-    main.tabbed header { justify-content: flex-end; min-height: 44px; }
+    body.menu-collapsed main.tabbed .jump { transform: translateX(-100%); visibility: hidden; }
+    /* While the menu is open the logo is in it; the heading stays for screen readers. */
+    body:not(.menu-collapsed) main.tabbed h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    main.tabbed header { justify-content: space-between; min-height: 44px; }
   }
   footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 24px; }
   body.modal-open { overflow: hidden; }
@@ -1007,10 +1009,19 @@ cards.forEach((c, n) => { c.id = c.id || `s${n}`; });
 const TABS = [["alerts", "Alerts"], ["photos", "Photos"], ["training", "Training"], ["detector", "Detector"], ["settings", "Settings"]];
 const phone = matchMedia("(max-width: 699px)");
 let tab = TABS.some(([id]) => `#${id}` === location.hash) ? location.hash.slice(1) : "alerts";
+// On a wide screen the menu button folds the menu away, and the page remembers that.
+let collapsed = false;
+try { collapsed = localStorage.getItem("nw-menu-collapsed") === "1"; } catch (e) { /* no storage */ }
+function setCollapsed(on) {
+  collapsed = on;
+  try { localStorage.setItem("nw-menu-collapsed", on ? "1" : "0"); } catch (e) { /* no storage */ }
+  setMenu(false);
+}
 function setMenu(open) {
   $("jump").classList.toggle("open", open);
   $("scrim").hidden = !open;
-  $("menu-btn").setAttribute("aria-expanded", String(open));
+  document.body.classList.toggle("menu-collapsed", collapsed);
+  $("menu-btn").setAttribute("aria-expanded", String(phone.matches ? open : !collapsed));
   document.body.classList.toggle("menu-open", open);
   // It can't take focus until it has started to show.
   if (open && phone.matches) setTimeout(() => $("jump").querySelector('a[aria-current="true"]')?.focus(), 50);
@@ -1022,7 +1033,10 @@ function pickTab(id) {
   showJump();
   scrollTo(0, 0);
 }
-$("menu-btn").addEventListener("click", () => setMenu(!$("jump").classList.contains("open")));
+$("menu-btn").addEventListener("click", () => {
+  if (phone.matches) setMenu(!$("jump").classList.contains("open"));
+  else setCollapsed(!collapsed);
+});
 $("scrim").addEventListener("click", () => setMenu(false));
 addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || !$("jump").classList.contains("open")) return;
@@ -1042,6 +1056,7 @@ $("jump").addEventListener("click", (e) => {
   else setMenu(false);
 });
 phone.addEventListener("change", () => setMenu(false));
+setMenu(false);
 function showJump() {
   const main = document.querySelector("main");
   main.classList.add("tabbed");
