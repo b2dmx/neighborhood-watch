@@ -26,7 +26,6 @@
         "data": {
           "name": "Name",
           "triggers": "Start a check when any of these turn on",
-          "skip_when": "Skip the check while any of these are on",
           "ai_notes": "What the AI should know about this view",
           "skip": "Skip this camera"
         },
@@ -34,19 +33,20 @@
           "name": "Used in the AI prompt, alerts and the summary, e.g. Garage.",
           "ai_notes": "Only this camera's checks see it. E.g. the bins are at the left; a cat behind the window on the right is an indoor pet. Notes you add while reviewing a sighting are added here too.",
           "skip": "Picked by mistake? Turn this on and submit to leave it out.",
-          "triggers": "The camera's motion or animal sensors. A check runs each time one turns on, during the hours set under When to watch.",
-          "skip_when": "For example its person or vehicle sensor, so people and cars don't use AI quota. Checks you start by hand (the Identify action) ignore this."
+          "triggers": "The camera's motion or animal sensors. A check runs each time one turns on, during the hours set under When to watch."
         },
         "sections": {
           "timing": {
-            "name": "Timing",
-            "description": "How often this camera is checked.",
+            "name": "More options",
+            "description": "When a check is skipped, and how often this camera is checked.",
             "data": {
+              "skip_when": "Skip the check while any of these are on",
               "cooldown": "Cooldown",
               "reopened_by": "A check on these cameras ends the cooldown",
               "check_every": "Also check every"
             },
             "data_description": {
+              "skip_when": "For example its person or vehicle sensor, so people and cars don't use AI quota. Checks you start by hand (the Identify action) ignore this.",
               "cooldown": "Shortest time between two checks of this camera.",
               "reopened_by": "Cameras an animal passes on its way here (e.g. a gate before the porch). Once one of them is checked, this camera can be checked again straight away. Only cameras set up before this one are listed; add the others later under Configure → Cameras.",
               "check_every": "For a camera with no motion sensor: check it on a timer, during watch hours only. 0 = only when a sensor turns on. Every check uses AI quota. The Cooldown still applies."
@@ -170,28 +170,29 @@
       },
       "models": {
         "title": "AI models",
-        "description": "First look checks every sighting. Second opinion double-checks the unsure and important ones; without it, priority animals, look-alikes and new animals are never confirmed. To get a second model, add another AI Task with a different model in your AI integration (its page → Add AI task). If a model is busy, failing or out of its free daily allowance (quota), the next one in its list is tried.",
+        "description": "First look checks every sighting. Second opinion double-checks the unsure and important ones. If a model is busy or out of its free allowance, the next one in its list is tried.",
         "data": {
           "first_look": "First look",
-          "second_opinion": "Second opinion",
-          "paid_models": "Which of the models above cost money",
-          "hedge_seconds": "Ask the next model if there's no answer after"
+          "second_opinion": "Second opinion"
         },
         "data_description": {
           "first_look": "Runs on every sighting, tried in order. Tip: put the cheapest model with the biggest free allowance first (e.g. Flash-Lite), backups after it.",
-          "second_opinion": "Looks again at unsure answers, unknown animals, priority and Always strict animals, wild animals like raccoons or foxes, and any animal a backup model named. Tip: put a smarter model first, and don't reuse First look's models.",
-          "hedge_seconds": "A slow model no longer holds up the alert: the next free First look model is asked too, and the first answer wins. Uses more calls; 0 turns it off. Paid models are never asked early.",
-          "paid_models": "Tick the models from First look or Second opinion that cost money. They always go last in their list, and are never used to double-check a backup's answer. A model ticked only here is never used."
+          "second_opinion": "Looks again at unsure answers, unknown animals, priority and Always strict animals, wild animals like raccoons or foxes, and any animal a backup model named. Tip: put a smarter model first, and don't reuse First look's models."
         },
         "sections": {
-          "first_model_hours": {
-            "name": "Save the first model for busy hours",
-            "description": "Optional, and only useful with two or more models in First look. Outside these hours the backups go first, so the first model's free daily allowance lasts through the busy hours.",
+          "more": {
+            "name": "More options",
+            "description": "Paid models, slow models, and saving the first model for busy hours.",
             "data": {
+              "paid_models": "Which of the models above cost money",
+              "hedge_seconds": "Ask the next model if there's no answer after",
               "main_start": "Busy hours from",
               "main_end": "Busy hours until"
             },
             "data_description": {
+              "paid_models": "Tick the models from First look or Second opinion that cost money. They always go last in their list, and are never used to double-check a backup's answer. A model ticked only here is never used.",
+              "hedge_seconds": "A slow model no longer holds up the alert: the next free First look model is asked too, and the first answer wins. Uses more calls; 0 turns it off. Paid models are never asked early.",
+              "main_start": "Only useful with two or more models in First look. Outside these hours the backups go first, so the first model's free daily allowance lasts.",
               "main_end": "Leave both empty to keep it first all the time."
             }
           }
@@ -227,20 +228,28 @@
       },
       "identification": {
         "title": "AI instructions",
-        "description": "What the AI is told on every check. Most people only need the notes and visitors below. If you edit the instructions, keep the words in braces: {animals} (required: your animals' descriptions), {location} (the camera's name), {absent}, {extra_rules} (the notes below), {wildlife} and {unknown_kinds}.",
+        "description": "What the AI is told on every check.",
         "data": {
           "extra_rules": "Notes for the AI (all cameras)",
           "wildlife": "Common visitors (hints for the AI)",
           "reference_photos": "Send reference photos",
-          "absent_days": "Recently absent after",
-          "instructions": "Instructions",
-          "reset_instructions": "Discard my edits and restore the default instructions"
+          "absent_days": "Recently absent after"
         },
         "data_description": {
           "extra_rules": "Rules for every camera. Notes about one camera go on that camera's page.",
           "wildlife": "Animals you often see, as hints. Not a limit: the AI names whatever it sees, and corrections accept any animal.",
           "reference_photos": "Each animal's reference photo goes to the AI beside the frame. More accurate; each check costs a little more of your AI allowance.",
           "absent_days": "An animal not seen this long, or a new one until it's first confirmed, is named only when both AI models are sure. Needs a Second opinion model."
+        },
+        "sections": {
+          "advanced": {
+            "name": "More options",
+            "description": "The full instructions the AI gets. If you edit them, keep the words in braces: {animals} (required), {location}, {absent}, {extra_rules}, {wildlife} and {unknown_kinds}.",
+            "data": {
+              "instructions": "Instructions",
+              "reset_instructions": "Discard my edits and restore the default instructions"
+            }
+          }
         }
       },
       "notifications": {
@@ -289,29 +298,22 @@
         "description": "Optional. A free detector on your own NAS or PC that looks at every photo before the AI. It learns the named animals from your answers in To review, so the AI is needed less and less.",
         "data": {
           "detector_url": "Address",
-          "detector_use": "How much to rely on it"
+          "page_password": "Password (optional)"
         },
         "data_description": {
           "detector_url": "e.g. {example}. Leave empty to turn it off.",
-          "detector_use": "Start by letting it name animals it has proved: right at least 95% of the time on photos it didn't train on, with a score of 0.7 or more and the animal big enough to judge (high from 0.9, otherwise medium). Priority, always-strict, long-absent and missing animals always go to the AI. Choose the last one only once the Detector tab shows 0 missed animals."
+          "page_password": "For the detector's own page, where settings can be changed too. Without one, anyone on your network who opens that page can change them."
         },
         "sections": {
           "fine_tuning": {
-            "name": "Fine tuning",
+            "name": "More options",
             "data": {
+              "detector_use": "How much to rely on it",
               "detector_min": "How sure it must be that an animal is there (0 to 1)"
             },
             "data_description": {
+              "detector_use": "Start by letting it name animals it has proved: right at least 95% of the time on photos it didn't train on, with a score of 0.7 or more and the animal big enough to judge (high from 0.9, otherwise medium). Priority, always-strict, long-absent and missing animals always go to the AI. Choose the last one only once the Detector tab shows 0 missed animals.",
               "detector_min": "Below this a photo counts as empty. Lower catches more animals but skips fewer empty photos. 0.2 is a good start."
-            }
-          },
-          "page": {
-            "name": "Settings on the detector's page",
-            "data": {
-              "page_password": "Password (optional)"
-            },
-            "data_description": {
-              "page_password": "Cameras, animals, people, alerts and every other setting can be changed on the vision page too. Set a password and the page asks for it before anything is shown; without one, anyone on your network who opens that page can change them. It travels over your own network unencrypted. Home Assistant asks the page for changes; the page holds no sign-in to Home Assistant."
             }
           }
         }
@@ -323,7 +325,6 @@
           "camera": "Camera",
           "name": "Name",
           "triggers": "Start a check when any of these turn on",
-          "skip_when": "Skip the check while any of these are on",
           "ai_notes": "What the AI should know about this view",
           "remove": "Remove this camera"
         },
@@ -331,14 +332,14 @@
           "name": "Used in the AI prompt, alerts and the summary, e.g. Garage.",
           "ai_notes": "Only this camera's checks see it. E.g. the bins are at the left; a cat behind the window on the right is an indoor pet. Notes you add while reviewing a sighting are added here too.",
           "remove": "Turn on, then Submit, to delete this camera and its switches and sensors. Other changes on this page are not saved.",
-          "triggers": "The camera's motion or animal sensors. A check runs each time one turns on, during the hours set under When to watch.",
-          "skip_when": "For example its person or vehicle sensor, so people and cars don't use AI quota. Checks you start by hand (the Identify action) ignore this."
+          "triggers": "The camera's motion or animal sensors. A check runs each time one turns on, during the hours set under When to watch."
         },
         "sections": {
           "timing": {
-            "name": "Timing",
-            "description": "How often this camera is checked.",
+            "name": "More options",
+            "description": "When a check is skipped, and how often this camera is checked.",
             "data": {
+              "skip_when": "Skip the check while any of these are on",
               "cooldown": "Cooldown",
               "priority_cooldown": "Cooldown after a priority animal",
               "missing_cooldown": "Cooldown in missing mode",
@@ -346,6 +347,7 @@
               "check_every": "Also check every"
             },
             "data_description": {
+              "skip_when": "For example its person or vehicle sensor, so people and cars don't use AI quota. Checks you start by hand (the Identify action) ignore this.",
               "cooldown": "Shortest time between two checks of this camera.",
               "priority_cooldown": "Used instead of Cooldown after this camera last saw a priority animal, e.g. longer so a pet resting here doesn't use quota every few minutes. 0 = same as Cooldown.",
               "missing_cooldown": "Used instead of both while any animal's Missing mode is on, e.g. 1 so no sighting is missed. 0 = same as Cooldown.",
@@ -382,49 +384,7 @@
           "notify_service": "Usually the phone with the Home Assistant app. Other notify services get the alert as text with a link to the picture: no critical sound, no buttons.",
           "remove": "Turn on, then Submit, to delete this person. They stop getting alerts and their critical-alerts switch goes too. Other changes on this page are not saved."
         },
-        "sections": {
-          "critical_alerts": {
-            "name": "Missing mode and critical sound",
-            "description": "To make all of this person's alerts normal, turn off 'Gets critical alerts' under Settings on the Alerts tab.",
-            "data": {
-              "missing_alerts": "Gets missing-mode alerts",
-              "critical_sound": "Critical sound (iPhone)",
-              "critical_volume": "Critical volume"
-            },
-            "data_description": {
-              "missing_alerts": "They get the critical alert for any possible sighting of an animal in Missing mode, instead of the normal one.",
-              "critical_sound": "A sound file name from the iPhone Companion app, or default. Android ignores this. iPhone: allow Critical Alerts for the Home Assistant app in iOS Settings → Notifications.",
-              "critical_volume": "From 0.1 to 1 (full volume). Missing-mode alerts are always at full volume."
-            }
-          },
-          "mutes": {
-            "name": "Mutes",
-            "description": "Animals this person never hears about.",
-            "data": {
-              "muted": "Never alert them about"
-            },
-            "data_description": {
-              "muted": "This person gets no alerts for these, critical ones included. If Gets missing-mode alerts is on, missing-mode alerts still reach them."
-            }
-          },
-          "quiet": {
-            "name": "Quiet zones and hours",
-            "description": "Where and when alerts stop ringing through silent mode, or stop altogether.",
-            "data": {
-              "quiet_zones": "Quiet zones",
-              "quiet_start": "Quiet hours start",
-              "quiet_end": "Quiet hours end",
-              "quiet_mode": "When in a quiet zone or quiet hours"
-            },
-            "data_description": {
-              "quiet_zones": "Zones (like work) where the setting below applies. Needs Their Home Assistant person above.",
-              "quiet_start": "Optional: a daily window, like overnight.",
-              "quiet_end": "Leave both empty for no quiet hours. More windows can be added on the sidebar page's Alerts tab.",
-              "quiet_mode": "Missing-mode alerts always arrive, at most as normal ones."
-            }
-          }
-        },
-        "description": "Someone who gets Neighborhood Watch alerts on their phone."
+        "description": "Someone who gets alerts on their phone. Their sound, quiet places and hours, and what they never hear about are on the Alerts tab of the sidebar page."
       },
       "cameras": {
         "title": "Cameras",

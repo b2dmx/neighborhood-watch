@@ -65,7 +65,7 @@ Afterwards, change anything on the [Neighborhood Watch page](#the-neighborhood-w
   - **What the AI should know about this view**: notes only this camera's checks see ("the bins are at the left"; "a cat behind the window on the right is an indoor pet");
   - **lights and a sound** that scare pests off.
 - **Add animal**: animals told apart by name, like your cats. What alerts, and where, is set on the sidebar page's Alerts tab (see [Alerts](#alerts)).
-- **People**: someone who gets alerts: their name, Home Assistant person and phone. Everything else about them (ring sound, quiet places and hours, what they never hear about) is easiest on the sidebar page's **Alerts** tab.
+- **People**: someone who gets alerts: their name, Home Assistant person and phone. Everything else about them (critical sound, quiet places and hours, what they never hear about) is on the sidebar page's **Alerts** tab.
 
   Each person also has an **"<name> gets critical alerts"** switch, shown on their phone's device (or the Neighborhood Watch device if no phone is found). Off: every alert reaches them as a normal notification.
 
@@ -92,7 +92,7 @@ Removing asks first. These are the same settings as **Configure** and **Add anim
 | Alerts and people → How alerts behave | Send alerts (on); early "Likely" alert (names it usually gets right); Right / Not sure / Other buttons on alerts (on); page that opens when you tap an alert (empty) |
 | Alerts and people → Pests | The pest list |
 | Alerts and people → Pictures away from home | Public address for picture links (defaults to the external URL) |
-| AI and detector → AI models | First look, second opinion, paid models, when to ask the next model (10 s); optional busy hours for the first model (see [AI models](#ai-models)) |
+| AI and detector → AI models | First look and second opinion; under **More options**: paid models, when to ask the next model (10 s), and optional busy hours for the first model (see [AI models](#ai-models)) |
 | AI and detector → Local detector | Address (empty: off; checked when you save); how much to rely on it (name animals it has proved); fine tuning. See [Local detector](#local-detector-optional) |
 | AI and detector → Saved photos | Save checked photos (on; needed for Review); folder (empty: the media folder's `neighborhood_watch/dataset`, or a NAS share); keep at most 5 GB |
 | AI and detector → AI instructions | Notes for the AI (all cameras), common visitors (hints, not a limit), reference photos (on), recently absent after 14 days, the AI instructions (with placeholders; empty follows the built-in default) |
@@ -105,7 +105,7 @@ Removing asks first. These are the same settings as **Configure** and **Add anim
 - **What was in a photo with no animal**: besides **Nothing**, **It was…** offers **Person**, **Car**, **Leaves or wind**, **Bug or spider** and **Light or shadow**. Each counts as Nothing (no animal, nothing tracked); the reason is saved with the photo, and the detector's next round trains on those photos first as examples of what is not an animal.
 - **Unknown animals**: **It was…** offers **Unknown Cat**, **Unknown Dog** and **Unknown Animal** for one you can't put a name to. The detector doesn't train on them (they may be several different animals). They stay together under those names in the vision page's Photos tool; once you recognise one, rename its photos there, and with 12 of them it gets a name of its own at the next round. The vision page's **Repeat visitors** also looks for them by itself, on request: a general image model (DINOv2 small, 89 MB, Apache 2.0, downloaded once from huggingface.co the first time you press the button) groups unknown animals that look alike, after checking on your named animals that it keeps them apart (at least 95% of grouped visits with the right one, also counted per animal). If it can't, it says so and shows no groups. A group needs 3 visits on 2 days; tap out the photos that don't belong, type a name and save. People are never grouped. (**? Not sure** is different: nothing about the photo is recorded.)
 - **No answer**: when no model answers at all, the sighting says **No answer**, not Nothing. It waits in To review for you to say what it was.
-- **Save the first model for busy hours** (optional): outside these hours, the first model in First look waits behind the free backups, so its daily quota lasts through the busiest hours. Empty: it always goes first.
+- **Busy hours** (optional, under More options): outside these hours, the first model in First look waits behind the free backups, so its daily quota lasts through the busiest hours. Empty: it always goes first.
 
 **Free-tier tip:** put the cheapest model with the biggest free allowance (for example Gemini Flash-Lite) first in First look, and a smarter model first in Second opinion.
 
@@ -280,7 +280,7 @@ A new or changed address is checked when you save it: if the service doesn't ans
 
 ### Settings on the vision page
 
-Once the detector's address is set under **Configure → AI and detector → Local detector**, the vision page can manage Neighborhood Watch; there is nothing to turn on. A password for the page is optional, under **Settings on the detector's page** in the same form: without one, anyone on your network who opens the page can change settings. The vision page's **Home Assistant settings** card opens the same settings menu (cameras, when to watch, alerts and people, AI and detector), adds, edits and removes animals, and flips the switches. The forms are Home Assistant's own, so both places always show the same settings, with the same checks. Files and sounds (a reference photo upload, a deterrent sound) are changed in Home Assistant; pick reference photos with the **Reference photos** card.
+Once the detector's address is set under **Configure → AI and detector → Local detector**, the vision page can manage Neighborhood Watch; there is nothing to turn on. A password for the page is optional, in the same form: without one, anyone on your network who opens the page can change settings. The vision page's **Home Assistant settings** card opens the same settings menu (cameras, when to watch, alerts and people, AI and detector), adds, edits and removes animals, and flips the switches. The forms are Home Assistant's own, so both places always show the same settings, with the same checks. Files and sounds (a reference photo upload, a deterrent sound) are changed in Home Assistant; pick reference photos with the **Reference photos** card.
 
 Off by default. Home Assistant polls the vision service for requests and applies them; the service holds no sign-in to Home Assistant, only the identifier of the Home Assistant that polls it. You can set a password (checked by Home Assistant; five wrong tries lock it for a minute). Without one, anyone on your network who can open the page can change these settings. The page is plain HTTP, so keep it on a network you trust and don't expose it to the internet.
 

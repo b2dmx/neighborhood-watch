@@ -118,12 +118,11 @@ async def test_the_password_is_checked_here_and_never_sent_back(hass, watch):
     menu = await ask("start", flow="options")
     menu = await ask("step", flow_id=menu["flow_id"], choice="ai_menu")
     form = await ask("step", flow_id=menu["flow_id"], choice="detector")
-    field = _field(form, "page", "page_password")
+    field = _field(form, "page_password")
     assert field["kind"] == "password" and field["value"] is None and "open sesame" not in str(form)
     # Saved with the field left empty: the password stays.
     data = {
-        "detector_url": URL, "detector_use": "names",
-        "page": {}, "fine_tuning": {"detector_min": 0.2},
+        "detector_url": URL, "fine_tuning": {"detector_use": "names", "detector_min": 0.2},
     }
     done = await ask("step", flow_id=form["flow_id"], data=data)
     assert done.get("saved") is True, done

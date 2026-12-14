@@ -93,7 +93,7 @@ async def test_detector_mode_saves_while_the_detector_is_down(hass: HomeAssistan
     aioclient_mock.get("http://offline:8765/health", exc=TimeoutError())
     result = await _options(hass, entry, "detector")
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"detector_url": "http://offline:8765/", "detector_use": "save", "fine_tuning": {"detector_min": 0.3}}
+        result["flow_id"], {"detector_url": "http://offline:8765/", "fine_tuning": {"detector_use": "save", "detector_min": 0.3}}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options["detector_mode"] == "skip_empty"
@@ -157,7 +157,7 @@ async def test_moving_a_camera_keeps_sensors_picked_by_hand(hass: HomeAssistant,
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {**CAMERA_FORM, "camera": "camera.gate_cam", "name": "Garage", "triggers": picked,
-         "skip_when": ["binary_sensor.backyard_cam_person_detected"]},
+         "timing": {"skip_when": ["binary_sensor.backyard_cam_person_detected"]}},
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     saved = entry.options["cameras"]["cam1"]
@@ -175,23 +175,19 @@ async def test_editing_a_person_rechecks_only_what_changed(hass: HomeAssistant, 
            "quiet_start": "22:00:00", "quiet_end": None, "quiet_mode": "normal", "missing_alerts": True,
            "critical_sound": "default", "critical_volume": 0.7}
     hass.config_entries.async_update_entry(entry, options={**entry.options, "people": {"p1": sam}})
-    form = {"name": "Sam", "notify_service": "mobile_app_old_phone", "critical_alerts": {},
-            "mutes": {"muted": ["Luna"]}, "quiet": {"quiet_start": "22:00:00"}, "remove": False}
+    form = {"name": "Sammy", "notify_service": "mobile_app_old_phone", "remove": False}
     result = await _options(hass, entry, "people")
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"person": "p1"})
     result = await hass.config_entries.options.async_configure(result["flow_id"], form)
     assert result["type"] is FlowResultType.CREATE_ENTRY  # the phone is gone, but nothing about it changed
-    assert entry.options["people"]["p1"]["muted"] == ["luna"]
+    assert entry.options["people"]["p1"]["name"] == "Sammy"
+    assert entry.options["people"]["p1"]["quiet_start"] == "22:00:00"  # kept as it was
     result = await _options(hass, entry, "people")
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"person": "p1"})
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {**form, "notify_service": "mobile_app_new_phone"}
     )
     assert result["errors"] == {"notify_service": "notify_unknown"}
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {**form, "quiet": {"quiet_start": "23:00:00"}}
-    )
-    assert result["errors"] == {"base": "quiet_hours_both"}
 
 
 # --- B6 / B7: the engine -------------------------------------------------------------------
@@ -273,21 +269,16 @@ async def test_onboarding_names_people_after_their_person(hass: HomeAssistant, r
 
 
 async def test_configure_keeps_a_persons_other_quiet_hours(hass: HomeAssistant, ready):
-    """Configure's form has the first window; the rest (from the Alerts tab) stay."""
+    """Configure's form has no quiet hours; the ones from the Alerts tab stay."""
     entry = _entry(hass)
     sam = {"name": "Sam", "person": None, "notify_service": "mobile_app_old_phone", "quiet_zones": [], "muted": [],
            "quiet_start": "09:00:00", "quiet_end": "12:00:00", "quiet_mode": "normal", "missing_alerts": True,
            "critical_sound": "default", "critical_volume": 0.7,
            "quiet_times": [["09:00:00", "12:00:00", [0, 1]], ["22:00:00", "06:00:00"]]}
     hass.config_entries.async_update_entry(entry, options={**entry.options, "people": {"p1": sam}})
-    form = {"name": "Sam", "notify_service": "mobile_app_old_phone", "critical_alerts": {}, "mutes": {},
-            "quiet": {"quiet_start": "10:00:00", "quiet_end": "12:00:00"}, "remove": False}
+    form = {"name": "Sam", "notify_service": "mobile_app_old_phone", "remove": False}
     result = await _options(hass, entry, "people")
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"person": "p1"})
     result = await hass.config_entries.options.async_configure(result["flow_id"], form)
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert entry.options["people"]["p1"]["quiet_times"] == [["10:00:00", "12:00:00", [0, 1]], ["22:00:00", "06:00:00"]]  # its days stay
-    result = await _options(hass, entry, "people")
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"person": "p1"})
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {**form, "quiet": {}})
-    assert entry.options["people"]["p1"]["quiet_times"] == [["22:00:00", "06:00:00"]]  # the first one cleared
+    assert entry.options["people"]["p1"]["quiet_times"] == sam["quiet_times"]

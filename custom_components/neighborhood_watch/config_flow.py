@@ -215,12 +215,12 @@ def _number(low: float, high: float, unit: str) -> NumberSelector:
 # Collapsible groups on the long forms. Only the form is grouped: the values are flattened
 # again before they are checked and saved, so stored settings keep their flat keys.
 CAMERA_SECTIONS = ("timing", "deterrent")
-PERSON_SECTIONS = ("critical_alerts", "mutes", "quiet")
 ANIMAL_SECTIONS = ("looks", "rules", "last_seen")
-MODELS_SECTIONS = ("first_model_hours",)
+MODELS_SECTIONS = ("more",)
 SCHEDULE_SECTIONS = ("more",)
 CATCH_ALL_SECTIONS = ("unknown", "other", "motion")  # pests have their own page
-DETECTOR_SECTIONS = ("fine_tuning", "page")
+DETECTOR_SECTIONS = ("fine_tuning",)
+INSTRUCTION_SECTIONS = ("advanced",)
 # How much to rely on the local detector: choice -> (mode, use of its names).
 CONF_DETECTOR_USE = "detector_use"
 USE_SAVE = "save"
@@ -307,10 +307,10 @@ def _models_schema(values: Mapping[str, Any], onboarding: bool = False) -> vol.S
         vol.Optional(CONF_SECOND_OPINION, default=values.get(CONF_SECOND_OPINION, [])): AI_MODELS,
     }
     if not onboarding:
-        fields[vol.Optional(CONF_PAID, default=values.get(CONF_PAID, []))] = AI_MODELS
-        fields[vol.Required(CONF_HEDGE_SECONDS, default=values.get(CONF_HEDGE_SECONDS, 10))] = _number(0, 25, "s")
-        fields[vol.Required("first_model_hours", default={})] = _section(
+        fields[vol.Required("more", default={})] = _section(
             {
+                vol.Optional(CONF_PAID, default=values.get(CONF_PAID, [])): AI_MODELS,
+                vol.Required(CONF_HEDGE_SECONDS, default=values.get(CONF_HEDGE_SECONDS, 10)): _number(0, 25, "s"),
                 vol.Optional(
                     CONF_MAIN_START, description={"suggested_value": values.get(CONF_MAIN_START) or None}
                 ): TIME,
@@ -408,13 +408,13 @@ def _camera_schema(
         {
             vol.Required(CONF_NAME, default=values.get(CONF_NAME, "")): TEXT,
             vol.Optional(CONF_TRIGGERS, default=values.get(CONF_TRIGGERS, [])): BINARY_SENSORS,
-            vol.Optional(CONF_SKIP_WHEN, default=values.get(CONF_SKIP_WHEN, [])): BINARY_SENSORS,
             vol.Optional(
                 CONF_AI_NOTES, description={"suggested_value": values.get(CONF_AI_NOTES) or None}
             ): LONG_TEXT,
         }
     )
     timing: dict[Any, Any] = {
+        vol.Optional(CONF_SKIP_WHEN, default=values.get(CONF_SKIP_WHEN, [])): BINARY_SENSORS,
         vol.Required(CONF_COOLDOWN, default=values.get(CONF_COOLDOWN, 3)): _minutes(120),
     }
     if not onboarding:
@@ -992,43 +992,32 @@ class WatchOptionsFlow(OptionsFlow):
         )
 
     async def async_step_person(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Someone who gets alerts: phone, sound, mutes, quiet zones and hours."""
+        """Someone who gets alerts: their name, person and phone. Their sound, mutes, quiet
+        zones and hours are on the sidebar page's Alerts tab; this form keeps them as they are."""
         people = dict(self._values.get(CONF_PEOPLE) or {})
         editing = self._editing
         errors: dict[str, str] = {}
         if user_input is not None:
-            user_input = _flatten(user_input, PERSON_SECTIONS)
             if editing and user_input.get("remove"):
                 people.pop(editing)
                 return self._save({CONF_PEOPLE: people})
-            data = _recipient_data(user_input)
-            start, end = data[CONF_QUIET_START], data[CONF_QUIET_END]
-            # Saved settings are only re-checked where they changed: a phone that is gone
-            # for now doesn't block editing someone's mutes.
             stored = people.get(editing) if editing else None
+            fresh = _recipient_data({CONF_MISSING_ALERTS: True, **user_input})
+            data = {**(stored or fresh), **{key: fresh[key] for key in (CONF_NAME, CONF_PERSON, CONF_NOTIFY)}}
+            # A saved phone is only re-checked when it changed: one that is gone for now
+            # doesn't block a rename.
             notify_changed = stored is None or data[CONF_NOTIFY] != stored.get(CONF_NOTIFY)
-            quiet_changed = stored is None or (start, end) != (
-                stored.get(CONF_QUIET_START), stored.get(CONF_QUIET_END)
-            )
             if not data[CONF_NAME]:
                 errors[CONF_NAME] = "name_required"
             elif notify_changed and data[CONF_NOTIFY] and data[CONF_NOTIFY] not in _notify_services(self.hass):
                 errors[CONF_NOTIFY] = "notify_unknown"
-            elif quiet_changed and (bool(start) != bool(end) or (start and start == end)):
-                errors["base"] = "quiet_hours_both"  # its fields sit in a folded section
-            elif data[CONF_QUIET_ZONES] and not data[CONF_PERSON]:
+            elif data.get(CONF_QUIET_ZONES) and not data[CONF_PERSON]:
                 errors[CONF_PERSON] = "person_needed"  # quiet zones go by where their Person is
             else:
-                # This form has the first quiet-hours window; more (added on the sidebar
-                # page's Alerts tab) are kept.
-                was = list((stored or {}).get(CONF_QUIET_TIMES) or [])
-                first = [[start, end, *(was[0][2:] if was else [])]] if start and end else []  # its days stay
-                data[CONF_QUIET_TIMES] = first + [w for w in was[1:] if w not in first]
+                data.setdefault(CONF_QUIET_TIMES, [])
                 people[editing or uuid4().hex] = data
                 return self._save({CONF_PEOPLE: people})
-        schema = _recipient_schema(
-            self.hass, user_input or (people.get(editing) if editing else {}), _subjects(self.config_entry)
-        )
+        schema = _recipient_schema(self.hass, user_input or (people.get(editing) if editing else {}))
         if editing:
             schema = schema.extend({vol.Required("remove", default=False): BOOL})
         return self.async_show_form(step_id="person", data_schema=schema, errors=errors)
@@ -1059,12 +1048,16 @@ class WatchOptionsFlow(OptionsFlow):
         errors: dict[str, str] = {}
         values = self._values
         if user_input is not None:
+            user_input = _flatten(user_input, INSTRUCTION_SECTIONS)
             # Empty = the built-in instructions, so they follow updates; only edits are stored.
-            if user_input.pop("reset_instructions", False):
+            reset = user_input.pop("reset_instructions", False)
+            if reset:
                 user_input[CONF_INSTRUCTIONS] = ""
             text = (user_input.get(CONF_INSTRUCTIONS) or "").strip()
             if logic.is_default_instructions(text):
                 text = ""
+            if CONF_INSTRUCTIONS not in user_input and not text:  # the section left folded and untouched
+                text = "" if reset else self._values[CONF_INSTRUCTIONS]
             user_input[CONF_INSTRUCTIONS] = text
             if text and any(p not in text for p in logic.REQUIRED_PLACEHOLDERS):
                 errors[CONF_INSTRUCTIONS] = "missing_animals"
@@ -1082,10 +1075,15 @@ class WatchOptionsFlow(OptionsFlow):
                     vol.Required(CONF_WILDLIFE, default=values[CONF_WILDLIFE]): WILDLIFE,
                     vol.Required(CONF_REFERENCE_PHOTOS, default=values[CONF_REFERENCE_PHOTOS]): BOOL,
                     vol.Required(CONF_ABSENT_DAYS, default=values[CONF_ABSENT_DAYS]): _number(1, 365, "d"),
-                    vol.Required(
-                        CONF_INSTRUCTIONS, default=values[CONF_INSTRUCTIONS] or logic.DEFAULT_INSTRUCTIONS
-                    ): LONG_TEXT,
-                    vol.Required("reset_instructions", default=False): BOOL,
+                    vol.Required("advanced", default={}): _section(
+                        {
+                            vol.Required(
+                                CONF_INSTRUCTIONS,
+                                default=values[CONF_INSTRUCTIONS] or logic.DEFAULT_INSTRUCTIONS,
+                            ): LONG_TEXT,
+                            vol.Required("reset_instructions", default=False): BOOL,
+                        }
+                    ),
                 }
             ),
             errors=errors,
@@ -1158,10 +1156,8 @@ class WatchOptionsFlow(OptionsFlow):
     async def async_step_detector(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
-            sections = user_input
             user_input = _flatten(user_input, DETECTOR_SECTIONS)
-            if "page" in sections:  # the password field left empty: no password
-                user_input.setdefault(CONF_PAGE_PASSWORD, "")
+            user_input.setdefault(CONF_PAGE_PASSWORD, "")  # the field left empty: no password
             if choice := user_input.pop(CONF_DETECTOR_USE, None):
                 user_input.update(_detector_use_data(choice, self._values))
             url = (user_input.get(CONF_DETECTOR_URL) or "").strip().rstrip("/")
@@ -1181,19 +1177,14 @@ class WatchOptionsFlow(OptionsFlow):
                     vol.Optional(
                         CONF_DETECTOR_URL, description={"suggested_value": values[CONF_DETECTOR_URL] or None}
                     ): TEXT,
-                    vol.Required(CONF_DETECTOR_USE, default=_detector_use(values)): SelectSelector(
-                        SelectSelectorConfig(options=list(DETECTOR_USES), translation_key="detector_use")
-                    ),
-                    vol.Required("page", default={}): _section(
-                        {
-                            vol.Optional(
-                                CONF_PAGE_PASSWORD,
-                                description={"suggested_value": values[CONF_PAGE_PASSWORD] or None},
-                            ): PASSWORD,
-                        }
-                    ),
+                    vol.Optional(
+                        CONF_PAGE_PASSWORD, description={"suggested_value": values[CONF_PAGE_PASSWORD] or None}
+                    ): PASSWORD,
                     vol.Required("fine_tuning", default={}): _section(
                         {
+                            vol.Required(CONF_DETECTOR_USE, default=_detector_use(values)): SelectSelector(
+                                SelectSelectorConfig(options=list(DETECTOR_USES), translation_key="detector_use")
+                            ),
                             vol.Required(CONF_DETECTOR_MIN, default=values[CONF_DETECTOR_MIN]): NumberSelector(
                                 NumberSelectorConfig(min=0.05, max=0.9, step=0.05, mode=NumberSelectorMode.BOX)
                             )
@@ -1358,7 +1349,7 @@ def _phone_person(hass: HomeAssistant, notify_service: str) -> State | None:
     return None
 
 
-def _recipient_schema(hass: HomeAssistant, values: Mapping[str, Any], subjects: list[str]) -> vol.Schema:
+def _recipient_schema(hass: HomeAssistant, values: Mapping[str, Any]) -> vol.Schema:
     names = _phone_names(hass)
     return vol.Schema(
         {
@@ -1369,32 +1360,6 @@ def _recipient_schema(hass: HomeAssistant, values: Mapping[str, Any], subjects: 
                     options=[SelectOptionDict(value=s, label=names.get(s, s)) for s in _notify_services(hass)],
                     custom_value=True,
                 )
-            ),
-            vol.Required("critical_alerts", default={}): _section(
-                {
-                    vol.Required(CONF_MISSING_ALERTS, default=values.get(CONF_MISSING_ALERTS, True)): BOOL,
-                    vol.Required(CONF_CRITICAL_SOUND, default=values.get(CONF_CRITICAL_SOUND, "default")): TEXT,
-                    vol.Required(CONF_CRITICAL_VOLUME, default=values.get(CONF_CRITICAL_VOLUME, 0.7)): VOLUME,
-                }
-            ),
-            vol.Required("mutes", default={}): _section(
-                {
-                    vol.Optional(
-                        CONF_MUTED, default=_pick(list(values.get(CONF_MUTED) or []), subjects)
-                    ): _names(subjects),
-                }
-            ),
-            vol.Required("quiet", default={}): _section(
-                {
-                    vol.Optional(CONF_QUIET_ZONES, default=values.get(CONF_QUIET_ZONES, [])): ZONES,
-                    vol.Optional(
-                        CONF_QUIET_START, description={"suggested_value": values.get(CONF_QUIET_START)}
-                    ): TIME,
-                    vol.Optional(
-                        CONF_QUIET_END, description={"suggested_value": values.get(CONF_QUIET_END)}
-                    ): TIME,
-                    vol.Required(CONF_QUIET_MODE, default=values.get(CONF_QUIET_MODE, QUIET_NORMAL)): QUIET_MODE,
-                }
             ),
         }
     )

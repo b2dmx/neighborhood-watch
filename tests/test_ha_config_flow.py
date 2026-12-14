@@ -71,7 +71,7 @@ async def test_onboarding_creates_cameras_and_animals(hass: HomeAssistant, ready
     )
     assert result["step_id"] == "camera"
     timing = next(v for k, v in result["data_schema"].schema.items() if str(k) == "timing")
-    assert {str(k) for k in timing.schema.schema} == {"cooldown", "check_every"}  # the special cooldowns wait
+    assert {str(k) for k in timing.schema.schema} == {"skip_when", "cooldown", "check_every"}  # the special cooldowns wait
     # Pre-filled from the device.
     schema = {str(k): k.default() for k in result["data_schema"].schema if callable(getattr(k, "default", None))}
     assert schema["name"] == "Backyard Cam"
@@ -79,7 +79,7 @@ async def test_onboarding_creates_cameras_and_animals(hass: HomeAssistant, ready
         "binary_sensor.backyard_cam_animal_detected",
         "binary_sensor.backyard_cam_motion",
     ]
-    assert sorted(schema["skip_when"]) == [
+    assert sorted(next(k for k in timing.schema.schema if str(k) == "skip_when").default()) == [
         "binary_sensor.backyard_cam_person_detected",
         "binary_sensor.backyard_cam_vehicle_detected",
     ]
@@ -88,7 +88,6 @@ async def test_onboarding_creates_cameras_and_animals(hass: HomeAssistant, ready
         {
             "name": "Garage",
             "triggers": schema["triggers"],
-            "skip_when": schema["skip_when"],
             "timing": {"cooldown": 15},
             "deterrent": {},
         },
@@ -326,18 +325,20 @@ async def test_options_identification_requires_animals_placeholder(hass: HomeAss
     entry = _entry(hass)
     result = await _options(hass, entry, "identification")
     keys = [str(k) for k in result["data_schema"].schema]
-    assert keys == ["extra_rules", "wildlife", "reference_photos", "absent_days", "instructions", "reset_instructions"]
-    key = next(k for k in result["data_schema"].schema if str(k) == "instructions")
+    assert keys == ["extra_rules", "wildlife", "reference_photos", "absent_days", "advanced"]
+    advanced = next(v for k, v in result["data_schema"].schema.items() if str(k) == "advanced")
+    assert [str(k) for k in advanced.schema.schema] == ["instructions", "reset_instructions"]  # folded
+    key = next(k for k in advanced.schema.schema if str(k) == "instructions")
     assert key.default() == DEFAULT_INSTRUCTIONS  # empty is shown as the built-in text
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        {"instructions": "no placeholder here", "reset_instructions": False, "wildlife": ["Fox"],
+        {"advanced": {"instructions": "no placeholder here", "reset_instructions": False}, "wildlife": ["Fox"],
          "absent_days": 14, "reference_photos": True},
     )
     assert result["errors"] == {"instructions": "missing_animals"}
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        {"instructions": "x", "reset_instructions": True, "wildlife": ["Fox"], "absent_days": 10,
+        {"advanced": {"instructions": "x", "reset_instructions": True}, "wildlife": ["Fox"], "absent_days": 10,
          "reference_photos": False},
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -347,8 +348,8 @@ async def test_options_identification_requires_animals_placeholder(hass: HomeAss
     result = await _options(hass, entry, "identification")
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        {"instructions": DEFAULT_INSTRUCTIONS, "reset_instructions": False, "wildlife": ["Fox"], "absent_days": 10,
-         "reference_photos": False},
+        {"advanced": {"instructions": DEFAULT_INSTRUCTIONS, "reset_instructions": False}, "wildlife": ["Fox"],
+         "absent_days": 10, "reference_photos": False},
     )
     assert entry.options["instructions"] == ""  # unchanged text is not frozen in
 
@@ -362,24 +363,26 @@ async def test_add_and_edit_person(hass: HomeAssistant, ready):
     assert "mobile_app_phone" in [o["value"] for o in selector.config["options"]]
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        {"name": "Sam", "notify_service": "notify.mobile_app_phone",
-         "critical_alerts": {"missing_alerts": True, "critical_sound": "default", "critical_volume": 0.5},
-         "mutes": {"muted": ["Luna"]}, "quiet": {"quiet_start": "22:00:00", "quiet_end": "07:00:00"}},
+        {"name": "Sam", "notify_service": "notify.mobile_app_phone"},
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     ((pid, sam),) = entry.options["people"].items()
     assert sam["notify_service"] == "mobile_app_phone"
-    assert sam["muted"] == ["luna"] and sam["quiet_start"] == "22:00:00" and sam["critical_volume"] == 0.5
-    assert "quiet" not in sam and "mutes" not in sam
+    # The rest starts at its usual values; it is changed on the Alerts tab.
+    assert sam["muted"] == [] and sam["missing_alerts"] is True and sam["critical_volume"] == 0.7
+    assert sam["quiet_times"] == [] and sam["quiet_zones"] == []
+    # What the Alerts tab set is kept when the name changes here.
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "people": {pid: {**sam, "muted": ["luna"], "missing_alerts": False}}}
+    )
     result = await _options(hass, entry, "people")
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"person": pid})
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        {"name": "Sam", "notify_service": "mobile_app_phone",
-         "critical_alerts": {"missing_alerts": False, "critical_sound": "default", "critical_volume": 0.5},
-         "mutes": {}, "quiet": {}, "remove": False},
+        {"name": "Samantha", "notify_service": "mobile_app_phone", "remove": False},
     )
-    assert entry.options["people"][pid]["missing_alerts"] is False
+    kept = entry.options["people"][pid]
+    assert kept["name"] == "Samantha" and kept["muted"] == ["luna"] and kept["missing_alerts"] is False
 
 
 async def test_options_alerts_and_training(hass: HomeAssistant, ready, tmp_path):
@@ -425,7 +428,7 @@ async def test_onboarding_people_step_lists_phones(hass: HomeAssistant, ready):
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"species": "cat"})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     options = result["result"].options
-    assert "first_model_hours" not in options
+    assert "more" not in options
     (sam,) = options["people"].values()
     assert (sam["name"], sam["notify_service"]) == ("Sams Phone", "mobile_app_sams_phone")
 
@@ -443,18 +446,18 @@ async def test_the_configure_menu_is_four_choices(hass: HomeAssistant, ready):
 async def test_options_models_keeps_the_hours_flat(hass: HomeAssistant, ready):
     entry = _entry(hass)
     result = await _options(hass, entry, "models")
-    assert "first_model_hours" in {str(k) for k in result["data_schema"].schema}
+    assert [str(k) for k in result["data_schema"].schema] == ["first_look", "second_opinion", "more"]
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        {"first_look": ["ai_task.gemini"], "first_model_hours": {"main_start": "07:00:00", "main_end": "21:00:00"}},
+        {"first_look": ["ai_task.gemini"], "more": {"main_start": "07:00:00", "main_end": "21:00:00", "hedge_seconds": 5}},
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options["main_start"] == "07:00:00" and entry.options["main_end"] == "21:00:00"
-    assert "first_model_hours" not in entry.options
+    assert "more" not in entry.options and entry.options["hedge_seconds"] == 5
     result = await _options(hass, entry, "models")
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"first_look": ["ai_task.gemini"]})
-    assert result["type"] is FlowResultType.CREATE_ENTRY  # the hours section may be left out
-    assert "first_model_hours" not in entry.options
+    assert result["type"] is FlowResultType.CREATE_ENTRY  # the folded section may be left out
+    assert "more" not in entry.options
 
 
 async def test_species_is_a_list_with_any_kind_allowed(hass: HomeAssistant, ready):
@@ -600,25 +603,18 @@ async def test_removing_a_camera_takes_it_out_of_reopened_by(hass: HomeAssistant
     assert entry.options["cameras"]["cam2"]["reopened_by"] == []
 
 
-async def test_person_needs_both_quiet_hours_and_a_known_notify_service(hass: HomeAssistant, ready):
+async def test_person_needs_a_known_notify_service(hass: HomeAssistant, ready):
     entry = _entry(hass)
     hass.services.async_register("notify", "mobile_app_phone", lambda call: None)
     result = await _options(hass, entry, "people")
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"person": "add_new"})
-    sam = {"name": "Sam", "notify_service": "mobile_app_phone", "critical_alerts": {}, "mutes": {}}
+    sam = {"name": "Sam", "notify_service": "mobile_app_phone"}
+    assert [str(k) for k in result["data_schema"].schema] == ["name", "person", "notify_service"]
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {**sam, "notify_service": "mobile_app_tablet", "quiet": {}}
+        result["flow_id"], {**sam, "notify_service": "mobile_app_tablet"}
     )
     assert result["errors"] == {"notify_service": "notify_unknown"}
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {**sam, "quiet": {"quiet_start": "22:00:00"}}
-    )
-    assert result["errors"] == {"base": "quiet_hours_both"}
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {**sam, "quiet": {"quiet_start": "22:00:00", "quiet_end": "22:00:00"}}
-    )
-    assert result["errors"] == {"base": "quiet_hours_both"}
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {**sam, "quiet": {}})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], sam)
     assert result["type"] is FlowResultType.CREATE_ENTRY
 
 
@@ -713,7 +709,7 @@ async def test_a_camera_moved_to_another_entity_gets_that_ones_sensors(hass: Hom
 
 async def test_detector_address_is_checked(hass: HomeAssistant, ready, aioclient_mock):
     entry = _entry(hass)
-    form = {"detector_use": "names", "fine_tuning": {"detector_min": 0.2}}
+    form = {"fine_tuning": {"detector_use": "names", "detector_min": 0.2}}
     aioclient_mock.get("http://nas.local:8765/health", json={"ok": True})
     aioclient_mock.get("http://offline:8765/health", exc=TimeoutError())
     aioclient_mock.get("http://wrong:8765/health", status=404)
@@ -749,7 +745,7 @@ async def test_one_detector_choice_sets_both_settings(hass: HomeAssistant, ready
     )
     result = await _options(hass, entry, "detector")
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"detector_use": choice, "fine_tuning": {"detector_min": 0.3}}
+        result["flow_id"], {"fine_tuning": {"detector_use": choice, "detector_min": 0.3}}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert (entry.options["detector_mode"], entry.options["local_naming"]) == after
