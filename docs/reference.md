@@ -208,7 +208,7 @@ Then:
 - **Missing mode** (any named animal) beats everything: any possible sighting, from either model at any confidence on any camera, sends a critical alert at full volume to the people who get missing-mode alerts. The AI always takes a second look, and cameras are checked all day, not only in watch hours. Turn it on with the animal's **Missing mode** switch: on its page (sidebar page → Animals) or on its device.
 - **Per person.** What they never want to hear about is skipped. In a quiet place or quiet hours, ringing alerts arrive as normal ones, or not at all; missing-mode alerts always arrive.
 
-Each alert carries the frame the AI judged and three buttons: **✓ Right**, **? Not sure** and **… Other** (it was something else: it comes off that animal's tracking and waits in To review so you can pick what it was). They all work from a watch. Tapping the alert itself opens the page set under Configure → Alerts, e.g. `/neighborhood-watch#review` (the sidebar page, admins only) or a dashboard with the card, e.g. `/lovelace/pets#review`.
+Each alert carries the frame the AI judged and three buttons: **✓ Right**, **? Not sure** and **… Other** (it was something else: type or say what it was, e.g. Raccoon, and it is corrected at once; send it empty and it comes off that animal's tracking and waits in To review so you can pick later). They all work from a watch. Tapping the alert itself opens the page set under Configure → Alerts, e.g. `/neighborhood-watch#review` (the sidebar page, admins only) or a dashboard with the card, e.g. `/lovelace/pets#review`.
 
 You can turn the alerts off and use the event in your own automations instead:
 

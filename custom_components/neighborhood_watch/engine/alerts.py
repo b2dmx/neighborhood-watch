@@ -103,9 +103,15 @@ class AlertsMixin:
             actions = [
                 {"action": f"{ACTION_PREFIX}|right|{sid}", "title": "✓ Right"},
                 {"action": f"{ACTION_PREFIX}|unsure|{sid}", "title": "? Not sure"},
-                # "Other": it was something else. Works on a watch (no typing, no page): the
-                # sighting leaves that animal's tracking and waits in To review for the pick.
-                {"action": f"{ACTION_PREFIX}|other|{sid}", "title": "… Other"},
+                # "Other": it was something else. It opens a box to type (or say) what it was;
+                # sent empty, the sighting leaves that animal's tracking and waits in To review.
+                {
+                    "action": f"{ACTION_PREFIX}|other|{sid}",
+                    "title": "… Other",
+                    "behavior": "textInput",
+                    "textInputButtonTitle": "Save",
+                    "textInputPlaceholder": "What was it? e.g. Raccoon",
+                },
             ]
         # In order: every missing-mode alert first.
         planned.sort(key=lambda pa: pa[1].kind != "missing")

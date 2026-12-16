@@ -330,13 +330,15 @@ class ReviewMixin:
 
     @callback
     def _on_phone_action(self, event: Event) -> None:
-        """Right / Not sure / It was… (typed) buttons on an alert."""
+        """Right / Not sure / Other (what was typed, if anything) buttons on an alert."""
         parts = str(event.data.get("action", "")).split("|")
         if len(parts) < 3 or parts[0] != ACTION_PREFIX:
             return
         verb, sid = parts[1], parts[2]
-        if verb == "was":
-            typed = str(event.data.get("reply_text") or "").strip()
+        typed = str(event.data.get("reply_text") or "").strip()
+        if verb == "other" and typed:
+            verb = "was"
+        if verb == "was":  # also the "It was…" button on older alerts
             if not typed:
                 return
             target = self.animal_by_name(typed)

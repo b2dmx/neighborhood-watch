@@ -31,6 +31,7 @@ async def test_alerts_reach_everyone_with_buttons(hass, watch):
     assert data["image"].split("?")[0].endswith(f"/{watch['watch'].data['www_secret']}/yard.jpg")
     titles = [a["title"] for a in data["actions"]]
     assert titles == ["✓ Right", "? Not sure", "… Other"]
+    assert data["actions"][2]["behavior"] == "textInput"  # Other opens a box to type in
     assert "url" not in data  # no review page set: tapping the alert opens the app as usual
 
 
@@ -67,6 +68,23 @@ async def test_other_takes_it_off_the_animal_and_keeps_it_for_review(hass, watch
     await hass.async_block_till_done()
     queue = state(hass, "sensor.neighborhood_watch_to_review").attributes["items"]
     assert sid not in [i["id"] for i in queue]
+
+
+async def test_other_with_a_typed_answer_corrects_the_sighting(hass, watch):
+    watch["ai"].say(FIRST, "Milo|high|uniform|black|")
+    await trigger(hass, "yard")
+    prefix, _, sid = watch["sent"][-1]["data"]["actions"][2]["action"].split("|")
+    with patch.object(watch["watch"], "async_correct") as correct:
+        for text in (" fox ", "luna", "", None):
+            event = {"action": f"{prefix}|other|{sid}"}
+            if text is not None:
+                event["reply_text"] = text
+            hass.bus.async_fire("mobile_app_notification_action", event)
+            await hass.async_block_till_done()
+    # Typed: the kind or the animal's own spelling. Sent empty: it waits in To review.
+    assert [c.args for c in correct.call_args_list] == [
+        (sid, None, "Fox"), (sid, None, "Luna"), (sid, None, "other"), (sid, None, "other")
+    ]
 
 
 async def test_an_older_alerts_typed_reply_still_corrects_the_sighting(hass, watch):
