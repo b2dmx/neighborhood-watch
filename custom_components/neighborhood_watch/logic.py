@@ -522,7 +522,7 @@ def is_night(now: time, start: time, end: time, dark: bool, use_dark: bool = Tru
 
 DEFAULT_INSTRUCTIONS = (
     "Identify what is in this image from the {location} camera. It may be a normal colour image or a "
-    "night-vision/infrared one. "
+    "night-vision/infrared one; porch lights can make a night frame full colour. "
     "Return EXACTLY five values separated by pipe characters: Name|confidence|pattern|base|description. "
     "Never put a pipe character inside a value. "
     "confidence is high, medium, or low - use low if the subject is small, blurry, partially visible, or you are unsure. "
@@ -543,6 +543,9 @@ DEFAULT_INSTRUCTIONS = (
     "THE NAMED ANIMALS (tell them apart by their markings first; in infrared, colour is unreliable): {animals} "
     "OVEREXPOSURE RULE: an animal blown out into a featureless white blob by the infrared light cannot be judged "
     "(return 'uniform' and 'low'). Also return 'low' if the animal is motion-blurred or cut off by the frame edge. "
+    "LOOK-ALIKES: wildlife is never one of the named animals. A raccoon has a dark mask across the eyes, a "
+    "ringed bushy tail and a hunched body, and climbs; an opossum has a pale pointed face and a thin bare tail. "
+    "If you see those, name the wildlife, even when its size or fur matches a named animal. "
     "{extra_rules} "
     "{absent}"
     "UNKNOWN ANIMAL RULE: use {unknown_kinds} ONLY if you clearly see that kind of animal matching none of the "
@@ -559,7 +562,8 @@ REQUIRED_PLACEHOLDERS = ("{animals}",)
 # whenever DEFAULT_INSTRUCTIONS changes.
 SHIPPED_INSTRUCTIONS = frozenset(
     {
-        "fb11d22f87f563ad50325b46749df1086ae175079aed08ff974f3ca093387b30",  # 0.6.1 onwards
+        "fb11d22f87f563ad50325b46749df1086ae175079aed08ff974f3ca093387b30",  # 0.6.1 to 0.45.6
+        "93dd8072cc6bdd8354eabd70eed30708bba0eedbbc677a5af6458d071e7703d6",  # 0.45.7 onwards
     }
 )
 

@@ -720,6 +720,9 @@ mimg.addEventListener("pointerdown", (e) => {
   }
   if (down.size === 1) ph.from = { x: e.clientX, y: e.clientY, id: e.pointerId };
 });
+// iPhones can still scroll the page under a finger that is drawing (touch-action isn't
+// always honoured there): a touch that moves on the photo never scrolls anything.
+$("m-stage").addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
 $("m-stage").addEventListener("wheel", (e) => {
   e.preventDefault();
   const r = $("m-stage").getBoundingClientRect();

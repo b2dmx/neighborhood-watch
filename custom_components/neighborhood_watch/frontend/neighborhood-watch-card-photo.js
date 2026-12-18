@@ -352,6 +352,9 @@ export const photoMethods = {
       });
       outline.hidden = false;
     };
+    // iPhones can still scroll the page under a finger that is drawing (touch-action isn't
+    // always honoured there): a touch that moves on the photo never scrolls anything.
+    img.addEventListener("touchmove", (ev) => ev.preventDefault(), { passive: false });
     img.addEventListener("pointerdown", (ev) => {
       try {
         img.setPointerCapture(ev.pointerId);
