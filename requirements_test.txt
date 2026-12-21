@@ -5,3 +5,4 @@ gazetteer-matcher
 PyTurboJPEG
 pillow-heif==1.8.1
 pytest-timeout
+habluetooth<10  # 10.0 dropped something the test kit above still patches
