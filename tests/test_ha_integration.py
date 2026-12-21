@@ -622,6 +622,36 @@ async def test_a_timed_out_model_rests_too(hass, setup):
     assert setup["ai"].calls == [BACKUP]
 
 
+async def test_a_timed_out_double_check_is_not_asked_again(hass, setup):
+    """The second model is down: it costs one wait, then later alerts don't wait for it."""
+    entry = setup["entry"]
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "second_opinion": [SECOND]})
+    await hass.async_block_till_done()
+    setup["ai"].say(FIRST, HomeAssistantError("429 quota"), HomeAssistantError("429 quota"))
+    setup["ai"].say(BACKUP, "Raccoon|medium|na|na|", "Raccoon|medium|na|na|")
+    setup["ai"].say(SECOND, TimeoutError())
+    await trigger(hass, "yard")
+    assert setup["ai"].calls == [FIRST, BACKUP, SECOND]  # no second try after a timeout
+    setup["ai"].calls.clear()
+    await hass.services.async_call(DOMAIN, "identify", {"camera": "yard"}, blocking=True, return_response=True)
+    assert setup["ai"].calls == [FIRST, BACKUP]  # resting: not waited for
+
+
+async def test_a_model_that_keeps_timing_out_rests_longer(hass, setup):
+    engine = setup["entry"].runtime_data
+    engine = getattr(engine, "engine", engine)
+    rests = []
+    for _ in range(5):
+        setup["ai"].say(FIRST, TimeoutError())
+        before = dt_util.utcnow()
+        await engine._ask_once(FIRST, "p", [])
+        rests.append(round((engine._resting[FIRST] - before).total_seconds() / 60))
+    assert rests == [10, 20, 40, 60, 60]
+    setup["ai"].say(FIRST, "None|high|na|na|")
+    await engine._ask_once(FIRST, "p", [])
+    assert FIRST not in engine._rest_fails
+
+
 async def test_the_last_busy_model_is_retried_once(hass, setup):
     setup["ai"].say(FIRST, HomeAssistantError("503 high demand"))
     setup["ai"].say(BACKUP, HomeAssistantError("503 high demand"))

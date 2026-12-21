@@ -228,7 +228,9 @@ class AlertsMixin:
             # ttl / priority / channel; each ignores the other's keys.
             level = "critical" if critical else "passive" if alert.quiet else "active"
             push: dict[str, Any] = {"interruption-level": level}
-            data: dict[str, Any] = {"image": image, "tag": alert.tag, "push": push}
+            data: dict[str, Any] = {"tag": alert.tag, "push": push}
+            if image:
+                data["image"] = image
             if alert.quiet:
                 data["alert_once"] = True  # Android: update in place, silently
             if critical:

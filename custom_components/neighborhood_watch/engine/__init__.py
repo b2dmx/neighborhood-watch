@@ -99,6 +99,7 @@ from .review import ReviewMixin
 from .alerts import AlertsMixin
 from .photos import PhotosMixin
 from .history import HistoryMixin
+from .outage import PROBE_TICK, OutageMixin
 from .scans import ScansMixin
 from .files import (
     _dt,
@@ -124,7 +125,7 @@ from .models import (
 _LOGGER = logging.getLogger(__package__)
 
 
-class WatchEngine(ChecksMixin, AiMixin, LocalMixin, ReviewMixin, AlertsMixin, PhotosMixin, HistoryMixin, ScansMixin):
+class WatchEngine(ChecksMixin, AiMixin, LocalMixin, ReviewMixin, AlertsMixin, PhotosMixin, HistoryMixin, ScansMixin, OutageMixin):
     """Owns the config, the persistent state and the pipeline for one entry."""
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -159,6 +160,9 @@ class WatchEngine(ChecksMixin, AiMixin, LocalMixin, ReviewMixin, AlertsMixin, Ph
         self.hub_device_id: str | None = None
         self._lock = asyncio.Lock()  # the recording: one check at a time (the AI runs in parallel)
         self._resting: dict[str, datetime] = {}  # model -> until when it's skipped
+        self._rest_fails: dict[str, int] = {}  # model -> overloads/timeouts in a row
+        self._probing = False  # asking the detector and the NAS AI whether they still answer
+        self._probed: dict[str, datetime] = {}  # helper -> when it was last asked
         self._camera_locks: dict[str, asyncio.Lock] = {}  # snapshot and detector, per camera
         self._photo_locks: dict[str, asyncio.Lock] = {}  # an animal's photo and its .prev, per animal
         self.own_updates = 0  # entry updates made by add_note, which must not reload
@@ -509,6 +513,8 @@ class WatchEngine(ChecksMixin, AiMixin, LocalMixin, ReviewMixin, AlertsMixin, Ph
             )
         )
         self._unsubs.append(async_track_time_interval(self.hass, self._on_tick, TICK))
+        self._start_outage_watch()
+        self._unsubs.append(async_track_time_interval(self.hass, self._on_probe, PROBE_TICK))
 
     async def async_stop(self) -> None:
         for unsub in self._unsubs:

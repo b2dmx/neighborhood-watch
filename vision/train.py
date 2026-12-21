@@ -6,7 +6,9 @@ the Home Assistant integration saves (NW_DATASET/<date>/<id>.jpg + <id>.json).
    you drew comes first. An animal photo is trained on only when the animal's box is solid:
    drawn by you, or scored at least SOLID_BOX. The others are left out (a guessed box would
    teach a patch of background as that animal), and the confirmed ones are listed as
-   needing a box (GET /boxes, the card's "Needs a box"). A box in a false spot (where the
+   needing a box (GET /boxes, the card's "Needs a box"). Before that, the model being served
+   looks at them again: where it finds an animal and gives it the name you gave, its box is
+   used (own_boxes), so better models clear old photos without you. A box in a false spot (where the
    detector keeps seeing an animal on photos you said were empty) counts only if you drew it.
    Photos marked empty become background images (no boxes). Those you answered where the
    detector had seen an animal come first and are repeated.
@@ -20,7 +22,8 @@ the Home Assistant integration saves (NW_DATASET/<date>/<id>.jpg + <id>.json).
    evaluation set and are never trained on. So are confirmed animal photos that no teacher
    could box (they can't be trained on, but they're the misses that matter most).
 3. Train one YOLO that finds and names, from yolo11s (COCO) the first time, then from the
-   trained model being served (so after an undo, from the model it went back to). Every
+   trained model being served (so after an undo, from the model it went back to), in smaller
+   steps so it adds to what it knows, and with its names kept in their places. Every
    photo is trained on whole and as the tiles the service cuts it into, so animals are the
    size the detector really sees them.
 4. Score the model being served and the new one on the evaluation set, the way the service
@@ -73,6 +76,7 @@ FOOLED_FROM = 0.2  # an "animal" scored this high on a photo you said had none f
 FOOLED_REPEAT = 2  # such a photo is shown to the training this many times
 SPOT_VISITS = 3  # a false spot: an "animal" at the same place on a camera in this many visits you said were empty
 SPOT_OVERLAP = 0.4  # how much two boxes must overlap to be the same place
+LR_NEW, LR_KEEP = 0.001, 0.0002  # the training step: a new set of classes; the same ones again
 MAX_TILES = int(os.environ.get("NW_TILES", "8"))
 COCO_ANIMALS = list(range(14, 24))  # bird cat dog horse sheep cow elephant bear zebra giraffe
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -103,6 +107,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--megadetector", type=Path, default=Path(env("NW_MODEL", "/models/megadetector")))
     p.add_argument("--epochs", type=int, default=int(env("NW_TRAIN_EPOCHS", "20")))
     p.add_argument("--patience", type=int, default=int(env("NW_TRAIN_PATIENCE", "8")))
+    p.add_argument("--lr", type=float, default=float(env("NW_TRAIN_LR", "0")),
+                   help="the training step (0: chosen by whether the classes changed)")
     p.add_argument("--imgsz", type=int, default=int(env("NW_TRAIN_IMGSZ", "960")))
     p.add_argument("--batch", type=int, default=int(env("NW_TRAIN_BATCH", "8")))
     p.add_argument("--teacher-imgsz", type=int, default=1280)
@@ -259,12 +265,16 @@ def false_spots(samples: list[Sample]) -> dict[str, list[list[float]]]:
     return spots
 
 
-def place_animal(s: Sample, found: list, w: int, h: int, spots: dict | None = None) -> None:
+def place_animal(
+    s: Sample, found: list, w: int, h: int, spots: dict | None = None, own: dict | None = None
+) -> None:
     """Fill s.boxes, s.main and s.solid from your box, the teacher's (found) and the
     detector's stored ones. Solid: you drew it, or a detector scored it at least SOLID_BOX,
     and it isn't in a false spot (a place the detector keeps seeing an animal that you say
     isn't there: only a box you drew counts there). Anything less is a guess at where the
-    animal is, which would teach a patch of background as that animal."""
+    animal is, which would teach a patch of background as that animal. own: the box a trained
+    model put around it later (own_boxes); used when nothing else is solid and the name it
+    gave is still your answer."""
     mine = user_box(s, w, h)
     s.boxes = merge(mine + [list(b) for b in found] + stored_boxes(s, w, h))
     s.main = main_box(s, w, h)
@@ -275,6 +285,10 @@ def place_animal(s: Sample, found: list, w: int, h: int, spots: dict | None = No
         box = [x1 / w, y1 / h, x2 / w, y2 / h]
         if any(_iou(box, spot) >= 0.3 for spot in (spots or {}).get(str(s.meta.get("camera") or ""), [])):
             s.solid, s.why = False, "spot"
+    if not s.solid and own and s.trust == "confirmed" and own.get("name") == s.name:
+        box = [float(v) for v in own["box"]]
+        s.boxes = [box, *(b for b in s.boxes if _iou(b, box) < 0.5)]
+        s.main, s.solid, s.why = 0, True, ""
 
 
 def needs_box(s: Sample) -> bool:
@@ -301,7 +315,8 @@ def waiting_for_box(dataset: Path, work: Path, sizes: dict) -> list[Sample]:
                     sizes[s.id] = im.size
             except OSError:
                 continue
-        place_animal(s, (cache.get(s.id) or {}).get("boxes", []), *sizes[s.id], spots)
+        seen = cache.get(s.id) or {}
+        place_animal(s, seen.get("boxes", []), *sizes[s.id], spots, seen.get("own"))
         if needs_box(s):
             out.append(s)
     return sorted(out, key=lambda s: s.time, reverse=True)
@@ -334,6 +349,7 @@ def teacher_boxes(samples: list[Sample], work: Path, imgsz: int, device: str, st
                 "teacher": key,
                 "boxes": [[round(v, 1) for v in b] + [round(float(c), 3)]
                           for b, c in zip(r.boxes.xyxy.tolist(), r.boxes.conf.tolist())],
+                **({"own": own} if (own := (cache.get(s.id) or {}).get("own")) else {}),
             }
         write_json(cache_path, cache)
     spots = false_spots(samples)
@@ -341,7 +357,45 @@ def teacher_boxes(samples: list[Sample], work: Path, imgsz: int, device: str, st
         if s.animal:
             with Image.open(s.jpg) as im:
                 size = im.size
-            place_animal(s, (cache.get(s.id) or {}).get("boxes", []), *size, spots)
+            seen = cache.get(s.id) or {}
+            place_animal(s, seen.get("boxes", []), *size, spots, seen.get("own"))
+
+
+def own_boxes(samples: list[Sample], model_dir: Path, work: Path, status) -> int:
+    """The served model's look at the answered photos no solid box was found on: most were
+    checked by an earlier, weaker model. Its box is used only where it scores at least
+    SOLID_BOX, is outside the false spots, and carries the name you gave: a wrong place would
+    hardly look like that animal to it. Kept in the labels cache. How many it boxed."""
+    from PIL import Image  # noqa: PLC0415
+
+    todo = [s for s in samples if needs_box(s)]
+    if not todo:
+        return 0
+    status(stage="boxing the photos that need one")
+    cache_path = work / "train" / "labels-cache.json"
+    cache = read_json(cache_path, {})
+    spots = false_spots(samples)
+    boxed = 0
+    for s, found in zip(todo, run_model(model_dir, todo, work)):
+        with Image.open(s.jpg) as im:
+            w, h = im.size
+        places = spots.get(str(s.meta.get("camera") or ""), [])
+        good = [
+            d for d in found
+            if d["label"] == "animal" and d.get("name") == s.name and d["confidence"] >= SOLID_BOX
+            and not any(_iou([d["box"][0] / w, d["box"][1] / h, d["box"][2] / w, d["box"][3] / h], p) >= 0.3 for p in places)
+        ]
+        if not good:
+            continue
+        top = max(good, key=lambda d: d["confidence"])
+        own = {"name": s.name, "model": model_dir.name,
+               "box": [*(round(float(v), 1) for v in top["box"]), round(float(top["confidence"]), 3)]}
+        seen = cache.setdefault(s.id, {})
+        seen["own"] = own
+        place_animal(s, seen.get("boxes", []), w, h, spots, own)
+        boxed += 1
+    write_json(cache_path, cache)
+    return boxed
 
 
 def other_boxes(samples: list[Sample], work: Path, imgsz: int, device: str, status) -> None:
@@ -462,6 +516,12 @@ def pick_names(samples: list[Sample]) -> list[str]:
         if s.animal and s.trust == "confirmed" and s.solid and s.name.lower() != GENERIC and not s.unknown:
             counts[s.name] = counts.get(s.name, 0) + 1
     return [n for n, c in sorted(counts.items(), key=lambda kv: -kv[1]) if c >= MIN_PER_NAME] + [GENERIC]
+
+
+def keep_places(names: list[str], before: list[str]) -> list[str]:
+    """The classes in the order the model already has them, new ones after. Ordered by photo
+    count, two names trading places would make the model unlearn both."""
+    return [n for n in before if n in names] + [n for n in names if n not in before]
 
 
 def class_of(s: Sample, names: list[str]) -> int | None:
@@ -904,9 +964,18 @@ def run(args: argparse.Namespace) -> int:
         settings.update({"sync": False, "weights_dir": str(tdir / "weights"), "runs_dir": str(tdir / "runs")})
 
         teacher_boxes(samples, work, args.teacher_imgsz, device, status)
+        import detector as det  # noqa: PLC0415
+        from ultralytics import YOLO  # noqa: PLC0415
+
+        current_dir = det.production_dir(work, args.megadetector)
+        # From the trained model being served (not simply the last promoted one: that may have
+        # been undone), else from COCO.
+        previous = current_dir / "best.pt" if (current_dir / "best.pt").exists() else None
+        known = [str(n) for _i, n in sorted(YOLO(str(previous)).names.items())] if previous else []
+        own_boxed = own_boxes(samples, current_dir, work, status) if previous else 0
         other_boxes(samples, work, args.teacher_imgsz, device, status)
         kinds = pick_others(samples)
-        names = pick_names(samples) + kinds
+        names = keep_places(pick_names(samples) + kinds, known)
         entry["names"] = names
         train, evals = split(samples)
         train = [
@@ -922,6 +991,7 @@ def run(args: argparse.Namespace) -> int:
             "train_empty": len(train) - len(boxed),
             "train_boxes": sum(len(s.boxes) for s in boxed),
             "unboxed_confirmed_animals": len(unboxed),
+            "boxed_by_the_model": own_boxed,
             "waiting_for_a_box": sum(needs_box(s) for s in samples),
             "in_false_spots": sum(s.why == "spot" for s in samples),
             "train_fooled": sum(bool(fooled_boxes(s, 1, 1)) for s in train),
@@ -939,9 +1009,6 @@ def run(args: argparse.Namespace) -> int:
 
         # Before: the model being served now.
         status(stage="scoring the current model")
-        import detector as det  # noqa: PLC0415
-
-        current_dir = det.production_dir(work, args.megadetector)
         if args.baseline == "stored":
             before_scores, before_name, before_found = stored_scores(evals), "stored detector scores", None
         else:
@@ -955,11 +1022,6 @@ def run(args: argparse.Namespace) -> int:
         print("Before:", entry["before"], flush=True)
 
         # Train.
-        from ultralytics import YOLO  # noqa: PLC0415
-
-        # From the trained model being served (not simply the last promoted one: that may have
-        # been undone), else from COCO.
-        previous = current_dir / "best.pt" if (current_dir / "best.pt").exists() else None
         start = str(previous) if previous else weights(work, "yolo11s.pt")
         entry["start_from"] = Path(start).parent.name if previous else "yolo11s.pt"
         data_yaml, val_animals = build_yolo_dataset(train, tdir / "data", names, args.imgsz)
@@ -967,6 +1029,9 @@ def run(args: argparse.Namespace) -> int:
         # barely trained one): then train every epoch and keep the last.
         small = val_animals < 30
         entry["checkpoint"] = "last" if small else "best"
+        # The same classes as before: small steps, so it isn't knocked off what it knows. A new
+        # class starts the naming part afresh, which needs the full step.
+        entry["step"] = step = args.lr or (LR_KEEP if known == names else LR_NEW)
         t0 = time.time()
 
         def fit(on: str) -> YOLO:
@@ -983,7 +1048,7 @@ def run(args: argparse.Namespace) -> int:
                 cache=False, amp=on not in ("cpu", "xpu"),
                 # A small dataset with few boxes per batch: Ultralytics' automatic choice (AdamW plus a
                 # 0.1 bias learning rate during warm-up, meant for SGD) blows the class scores up.
-                optimizer="AdamW", lr0=0.001, warmup_bias_lr=0.0,
+                optimizer="AdamW", lr0=step, warmup_bias_lr=0.0,
             )
             return model
 

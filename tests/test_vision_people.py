@@ -311,3 +311,45 @@ def test_a_box_where_the_detector_keeps_seeing_things_that_arent_there_is_not_tr
     assert mine.solid and mine.why == ""  # you drew it: it counts there
     elsewhere = animal("elsewhere", detector=_seen(0.8, (100, 100, 300, 300)))
     assert elsewhere.solid
+
+
+def test_the_served_model_boxes_photos_it_names_as_you_did(tmp_path, monkeypatch):
+    (tmp_path / "train").mkdir()
+    agrees, differs, weak, drawn, taken = (_sample(tmp_path, n, True) for n in ("agrees", "differs", "weak", "drawn", "taken"))
+    drawn.meta["user_box"] = [0.1, 0.1, 0.2, 0.2]
+    # It scored low when the photo was taken; the AI pointed somewhere else.
+    agrees.meta.update(detector=_seen(0.2), ai_box=[0.8, 0.8, 0.9, 0.9])
+    spot = (800, 800, 860, 860)
+    empties = []
+    for i in range(3):  # seen there on three visits you said were empty
+        e = _sample(tmp_path, f"empty{i}", False, detector=_seen(0.5, spot))
+        e.time = f"2026-01-01T{i:02d}:00:00"
+        empties.append(e)
+    everyone = [agrees, differs, weak, drawn, taken, *empties]
+    for s in everyone:
+        if s.animal:
+            train.place_animal(s, [], 1000, 1000, train.false_spots(everyone))
+    looked = []
+
+    def run(_dir, photos, _work):
+        looked.extend(s.id for s in photos)
+        say = {"agrees": ("Pepper", 0.8, (300, 300, 400, 400)), "differs": ("Raccoon", 0.9, (300, 300, 400, 400)),
+               "weak": ("Pepper", 0.3, (300, 300, 400, 400)), "taken": ("Pepper", 0.9, spot)}
+        return [[{"label": "animal", "name": n, "confidence": c, "box": list(b)}] for n, c, b in (say[s.id] for s in photos)]
+
+    monkeypatch.setattr(train, "run_model", run)
+    assert train.own_boxes(everyone, tmp_path / "trained-8", tmp_path, lambda **_k: None) == 1
+    assert looked == ["agrees", "differs", "weak", "taken"]  # a drawn box needs no second look
+    assert agrees.solid and agrees.boxes[agrees.main][:4] == [300, 300, 400, 400]
+    assert not any(s.solid for s in (differs, weak, taken))
+    own = json.loads((tmp_path / "train" / "labels-cache.json").read_text())["agrees"]["own"]
+    # Answered again as another animal: that box no longer counts.
+    agrees.name = "Raccoon"
+    train.place_animal(agrees, [], 1000, 1000, {}, own)
+    assert not agrees.solid
+
+
+def test_names_keep_their_places_in_the_model():
+    assert train.keep_places(["B", "A", "C", "animal"], ["A", "B", "animal"]) == ["A", "B", "animal", "C"]
+    assert train.keep_places(["A", "animal"], ["Gone", "animal", "A"]) == ["animal", "A"]
+    assert train.keep_places(["A", "animal"], []) == ["A", "animal"]

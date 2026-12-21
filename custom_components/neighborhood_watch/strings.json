@@ -965,6 +965,14 @@
     "no_second_opinion": {
       "title": "Neighborhood Watch needs a Second opinion model",
       "description": "No Second opinion model is set. Without one, priority animals are never confirmed, and an animal marked Always strict or not seen for a while is never counted again. Add a different model under Settings → Devices & services → Neighborhood Watch → Configure → AI and detector → AI models."
+    },
+    "detector_silent": {
+      "title": "The local detector has stopped answering",
+      "description": "No answer since {since} ({error}). Checks go on with your AI models. See whether the vision service is running on the machine it's installed on, and restart it there. This notice goes away by itself once it answers."
+    },
+    "nas_ai_silent": {
+      "title": "The NAS AI has stopped answering",
+      "description": "No answer since {since} ({error}). Checks go on with your other AI models. See whether the local model is running, and whether the vision service can reach it (the address in its NW_LLM_URL). This notice goes away by itself once it answers."
     }
   }
 }

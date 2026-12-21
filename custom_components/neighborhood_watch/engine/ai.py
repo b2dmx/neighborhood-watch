@@ -41,6 +41,11 @@ IDENTIFY_CAP_SECONDS = 150  # all AI calls of one check together
 # A model that was overloaded or timed out sits out this long: under heavy demand every
 # call to it would fail slowly, so the next model in the chain is asked straight away.
 MODEL_REST = timedelta(minutes=10)
+# Each time in a row it fails that way again, it sits out twice as long, up to this.
+MODEL_REST_MAX = timedelta(hours=1)
+# A double-check that isn't required (a backup's or a wild animal's answer) holds the alert
+# up at most this long.
+CHECK_TIMEOUT = 20
 
 def _is_busy(err: BaseException) -> bool:
     text = str(err).lower()
@@ -209,13 +214,19 @@ class AiMixin:
         said["unchecked"] = bool(answer and answer.name in priority)
         if special or backup_check or wild_check:
             chain = self._chain(CONF_SECOND_OPINION, free_only=not special)
-            awake = set(self._awake([m for m in chain if m != first_model]))
+            others = [m for m in chain if m != first_model]
+            # When only a nice-to-have check is left, a resting model isn't asked at all:
+            # the alert would wait for an answer that probably isn't coming.
+            awake = set(self._awake(others)) if special else {m for m in others if not self._is_resting(m)}
             # A model never second-guesses itself; resting models are skipped.
             order = [(i, m) for i, m in enumerate(chain) if m in awake]
             for pos, (index, model) in enumerate(order):
                 if index and first_model is None:
                     break  # nobody answered the first look: only the main second model tries
-                raw = await self._ask(model, prompt, attachments, last=pos == len(order) - 1)
+                raw = await self._ask(
+                    model, prompt, attachments, last=special and pos == len(order) - 1,
+                    limit=AI_TIMEOUT if special else CHECK_TIMEOUT,
+                )
                 if raw.strip():
                     second, second_label = logic.tidy(raw), self._model_label(model, index)
                     said.update(second=second, second_label=second_label, second_box=logic.parse_box(raw))
@@ -279,28 +290,32 @@ class AiMixin:
     def _awake(self, models: list[str]) -> list[str]:
         """The models not resting after an overload or a timeout; all of them when every one
         is (better a slow answer than none)."""
-        now = dt_util.utcnow()
-        awake = [m for m in models if self._resting.get(m, now) <= now]
-        return awake or models
+        return [m for m in models if not self._is_resting(m)] or models
+
+    def _is_resting(self, model: str) -> bool:
+        until = self._resting.get(model)
+        return until is not None and until > dt_util.utcnow()
 
     async def _ask(
-        self, model: str, prompt: str, attachments: list[dict[str, str]], last: bool = False
+        self, model: str, prompt: str, attachments: list[dict[str, str]], last: bool = False,
+        limit: float = AI_TIMEOUT,
     ) -> str:
-        answer = await self._ask_once(model, prompt, attachments)
+        answer = await self._ask_once(model, prompt, attachments, limit)
         if answer is None and last:  # busy, and no other model left: one quick retry
             await asyncio.sleep(BUSY_RETRY_SECONDS)
-            answer = await self._ask_once(model, prompt, attachments)
+            answer = await self._ask_once(model, prompt, attachments, limit)
         return answer or ""
 
     async def _ask_once(
-        self, model: str, prompt: str, attachments: list[dict[str, str]]
+        self, model: str, prompt: str, attachments: list[dict[str, str]], limit: float = AI_TIMEOUT
     ) -> str | None:
-        """The model's text; "" for no answer; None when it was only busy."""
+        """The model's text; "" for no answer (a timeout too: asking again would cost as long
+        again); None when it was only busy."""
         stats = self._ai_stats(model)
         stats["calls"] += 1
         asked = time.monotonic()
         try:
-            async with asyncio.timeout(AI_TIMEOUT):
+            async with asyncio.timeout(limit):
                 response = await self.hass.services.async_call(
                     "ai_task",
                     "generate_data",
@@ -323,10 +338,14 @@ class AiMixin:
             stats["last_error"] = str(err)[:200] or type(err).__name__
             stats["last_error_at"] = _iso(dt_util.utcnow())
             _LOGGER.info("%s gave no answer: %s", model, stats["last_error"])
+            if model == self._nas_ai():
+                self._helper_result("nas_ai", stats["last_error"])
             if isinstance(err, TimeoutError) or _is_busy(err):
-                self._resting[model] = dt_util.utcnow() + MODEL_REST
+                fails = self._rest_fails[model] = self._rest_fails.get(model, 0) + 1
+                rest = min(MODEL_REST * 2 ** min(fails - 1, 5), MODEL_REST_MAX)
+                self._resting[model] = dt_util.utcnow() + rest
                 stats["resting_until"] = _iso(self._resting[model])
-                return None
+                return None if _is_busy(err) else ""
             return ""
         data = response.get("data") if isinstance(response, dict) else None
         if not isinstance(data, str):
@@ -334,6 +353,9 @@ class AiMixin:
             stats["last_error"] = "No text in the reply"
             stats["last_error_at"] = _iso(dt_util.utcnow())
             return ""
+        self._rest_fails.pop(model, None)
+        if model == self._nas_ai():
+            self._helper_result("nas_ai", None)
         stats["answers"] += 1
         stats["last_answer_at"] = _iso(dt_util.utcnow())
         took = [*stats.get("seconds", []), round(time.monotonic() - asked, 1)][-20:]

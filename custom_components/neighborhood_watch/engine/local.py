@@ -241,8 +241,10 @@ class LocalMixin:
         except Exception as err:  # noqa: BLE001 - a bad reply counts as no answer
             _LOGGER.info("Local detector gave no answer: %s", err)
             stats["last_error"] = str(err)[:200] or type(err).__name__
+            self._helper_result("detector", stats["last_error"])
             return None
         stats.pop("last_error", None)
+        self._helper_result("detector", None)
         return result
 
     def _wake_detector(self) -> None:
