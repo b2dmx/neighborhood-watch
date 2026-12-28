@@ -189,6 +189,7 @@ SPRITE_PRESETS = (
     "charcoal_white_chest",
     "black",
     "smoky_banded_tail",
+    "smoky_small_cut_tail",
     "bicolour_mask_paw_up",
     "orange_tabby",
     "cream_tabby",

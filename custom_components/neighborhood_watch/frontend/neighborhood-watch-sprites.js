@@ -359,12 +359,14 @@ function drawCat(o) {
     tubeMemo.set(key, best);
     return best;
   };
+  const tipR = (taper ? taper[1] : w0) * S, past = pastCut(tPts, tipR);
+  const cutTip = (x, y) => o.tailCut && tube(x, y).s > tailLen - tipR * 2.2 && past(x, y);
   if (taper && !o.tailTaper) {
     const pad = Math.ceil(taper[0] * S) + 1, xs = tPts.map((q) => q[0]), ys = tPts.map((q) => q[1]);
     for (let y = Math.max(0, Math.floor(Math.min(...ys)) - pad); y <= Math.min(N - 1, Math.ceil(Math.max(...ys)) + pad); y++)
       for (let x = Math.max(0, Math.floor(Math.min(...xs)) - pad); x <= Math.min(N - 1, Math.ceil(Math.max(...xs)) + pad); x++) {
         const t = tube(x, y);
-        if (t.d <= t.r) { g[y][x] = fur; tailMask.add(y * N + x); }
+        if (t.d <= t.r && !cutTip(x, y)) { g[y][x] = fur; tailMask.add(y * N + x); }
       }
   } else if (taper) {
     const [r0, r1] = taper, segL = tailPath.slice(1).map((b, i) => Math.hypot(b[0] - tailPath[i][0], b[1] - tailPath[i][1]));
@@ -518,6 +520,11 @@ function drawCat(o) {
     const crease = shade(fur, 0.86);
     on((x, y) => (y === 5 && x >= 21 && x <= 26) || (y === 7 && ((x >= 19 && x <= 22) || (x >= 25 && x <= 28))), crease);
     on((x, y) => (y === 26 || y === 28) && Math.min(x, 47 - x) >= 15 && Math.min(x, 47 - x) <= 18, crease);
+  }
+  // paleInnerLegs: the inner side of each front leg a little paler than the coat (never white).
+  if (o.paleInnerLegs) {
+    const inner = (x, y) => y >= 32 && y <= 42 && (((x === 20 || x === 21) && !o.lick && !o.pawUp) || x === 26 || x === 27);
+    on(inner, (x) => mixHex(fur, o.paleInnerLegs, x === 21 || x === 26 ? 1 : 0.5));
   }
   // legBars: faint tabby bars across the front legs, on these rows.
   if (o.legBars) on((x, y) => o.legBars.includes(y) && ((x >= 17 && x <= 20 && !o.lick && !o.pawUp) || (x >= 27 && x <= 30)), o.legBarColor || shade(fur, 0.86)); // only on a leg that is down, never across the belly
@@ -1024,6 +1031,7 @@ function drawCat(o) {
         run += segL[i];
       });
     } else thick(tg, tailPath, o.tailW || (o.fluffy ? 1.6 : 1.1), base);
+    if (o.tailCut) for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (cutTip(x, y)) tg[y][x] = null;
     // Along the tail (in pixels, and as a fraction): orange bands on a calico, rings on a banded one.
     const wp = tailPath.map(([x, y]) => [x * S, y * S]), wl = wp.slice(1).map((q, i) => Math.hypot(q[0] - wp[i][0], q[1] - wp[i][1])), wTotal = wl.reduce((t, l) => t + l, 0);
     const along = (x, y) => {
@@ -1391,6 +1399,17 @@ const TAIL_POSES = {
   curlOut: [[31, 4], [35.4, 3], [38.6, 4], [39.8, 7], [40.6, 11.4], [41.2, 14.1], [42, 15.8], [43, 16.4]],
   alert: [[31, 4.5], [35.2, 3.5], [38.4, 4.5], [40, 7.9], [41, 13.2], [41.4, 16.7], [41.4, 18.9]],
 };
+// tailCut: the tail's tip is blunt, one corner cut off on a slant, instead of round. Whether a
+// pixel near the tip lies past that cut, for a tail along these points (in pixels) with this radius at the tip.
+function pastCut(pts, r) {
+  const [a, b] = pts.slice(-2), l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  const ux = (b[0] - a[0]) / l, uy = (b[1] - a[1]) / l;
+  return (x, y) => {
+    const dx = x + 0.5 - b[0], dy = y + 0.5 - b[1];
+    const ahead = dx * ux + dy * uy, side = dx * uy - dy * ux;
+    return ahead > 0.9 * r || ahead + side * 1.1 > 0.3 * r;
+  };
+}
 function tailLayer(g, o, line) {
   const fur = o.fur;
   // The ground line (the lowest outlined row) and the cat's height, for scaling.
@@ -1400,7 +1419,7 @@ function tailLayer(g, o, line) {
   while (top < N && !g[top].some((c) => c)) top++;
   const k = Math.max(0.9, Math.min(1.2, (yG - top) / 41));
   const pose = o.alert ? "alert" : ["rest", "sway1", "sway2", o.curlOut ? "curlOut" : "curlIn"][o.tail || 0];
-  const w = o.tailW || 1.1;
+  const w = o.tailUpW || o.tailW || 1.1; // tailUpW: thicker while it is up than when wrapped round
   const [r0, r1] = o.fluffy ? [3.4, 1.6] : [w * 1.95, w * 1.35]; // radius in pixels, root to tip
   // A long-haired tail is fuller, so it sits a little further out and lower, clear of the ruff.
   const fl = (x, h) => (o.fluffy && h !== "R" ? [x + Math.min(2, h * 0.2), h * 0.9] : [x, h]);
@@ -1425,7 +1444,8 @@ function tailLayer(g, o, line) {
   };
   // The tail and its outline as one shape.
   const inS = Array.from({ length: N }, () => Array(N).fill(false));
-  const fillAt = (x, y) => y < yG && near(x, y).d <= near(x, y).r;
+  const cut = o.tailCut ? pastCut(pts, r1) : () => false;
+  const fillAt = (x, y) => y < yG && near(x, y).d <= near(x, y).r && !(near(x, y).s > total - r1 * 2.2 && cut(x, y));
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (fillAt(x, y)) inS[y][x] = true;
   const dil = inS.map((r) => r.slice());
   for (let y = 0; y < N; y++)
@@ -1960,6 +1980,7 @@ const SPRITE_PRESETS = {
   charcoal_white_chest: { detail: true, grow: true, tailW: 1.5, fur: "#5a5856", whiteBackPaws: true, whiteBackLegs: true, whiteChest: true, softChest: true },
   black: { detail: true, small: true, slim: true, fur: "#1d1d20", outline: "#000", mouth: "#888" },
   smoky_banded_tail: { detail: true, slim: true, shoulderLean: false, pixels: [[30, 26, "#69615a"], [30, 28, "#3a3532"], [31, 28, "#69615a"], [31, 30, "#3a3532"], [14, 4, "#a89b90"], [14, 5, "#a89b90"], [14, 6, "#a89b90"], [14, 7, "#a89b90"], [14, 8, "#a89b90"], [14, 9, "#a89b90"], [14, 10, "#a89b90"], [33, 4, "#a89b90"], [33, 5, "#a89b90"], [33, 6, "#a89b90"], [33, 7, "#a89b90"], [33, 8, "#a89b90"], [33, 9, "#a89b90"], [33, 10, "#a89b90"], [20, 11, "#a89b90"], [27, 11, "#a89b90"], [14, 13, "#a89b90"], [15, 13, "#a89b90"], [32, 13, "#a89b90"], [33, 13, "#a89b90"], [22, 22, "#a29a92"], [23, 22, "#b0a8a0"], [24, 22, "#b0a8a0"], [25, 22, "#a29a92"], [18, 22, "#534c46"], [19, 22, "#534c46"], [20, 22, "#534c46"], [27, 22, "#534c46"], [28, 22, "#534c46"], [29, 22, "#534c46"], [21, 22, "#7f7770"], [26, 22, "#7f7770"]], leftLegPixels: [[17, 26, "#69615a"], [17, 28, "#3a3532"], [16, 28, "#69615a"], [16, 30, "#3a3532"]], softSpots: true, bellyPale: "#bbb3aa", tearMarks: true, mouth: "#8d7f78", legBars: [31, 34, 37], tall: 2, bellyDrop: 3, shoulders: true, contrast: true, tailW: 1.5, fur: "#69615a", pale: "#e8e3dc", faintTabby: true, bandedTail: true, rings: 10, ringPeriod: 3, ringColor: "#49433c", spottedBelly: true, eyeliner: "#ddd7cf", paleMuzzle: true, nose: "#c49088", innerEar: "#c49088", eyes: "#8a9a4e", eyeLow: "#b0a548", lidLine: "#3d3833", marks: [["#5a534c", "13:23-24;14:23-24;15:23-24;16:23-24"], ["#45403b", "11:20,27"], ["#5a534c", "0:0-47;1:0-47;2:0-47;3:0-47;4:0-47;5:0-47;6:0-47;7:0-47;8:0-47;9:0-47;10:0-17,30-47;11:0-15,32-47;12:0-13,34-47;13:0-13,34-47;14:0-13,34-47"], ["#e8e3dc", "22:23-24"], ["#57504a", "24:13-17,30-34;25:18-21,26-29"], ["#857d76", "26:22-25"], ["#9a928a", "23:21,26"], ["#c9c2b9", "23:22-25"], ["#a29a92", "24:22,25"], ["#b8b0a8", "24:23-24"], ["#8c847d", "25:22,25;26:22,25;27:22,25"], ["#a8a098", "25:23-24;26:23-24;27:23-24"], ["#918982", "28:22,25"], ["#7f7770", "29:22,25"], ["#aea69e", "28:23-24;29:23-24"], ["#b6aea6", "30:23-24;31:23-24"], ["#45403b", "15:16,31;16:14-15,32-33"]] },
+  smoky_small_cut_tail: { detail: true, slim: true, small: true, tailCut: true, paleInnerLegs: "#868078", softSpots: true, bellyPale: "#87817a", tearMarks: true, mouth: "#5f554d", legBars: [34, 37], legBarColor: "#706b65", shoulders: true, tailW: 1.2, tailUpW: 1.4, fur: "#7a7771", pale: "#9d9790", faintTabby: true, bandedTail: true, rings: 10, ringPeriod: 3, ringColor: "#69645f", spottedBelly: true, eyeliner: "#958f87", paleMuzzle: true, nose: "#a87f77", innerEar: "#857972", eyes: "#8a9a4e", eyeLow: "#b0a548", lidLine: "#3d3833", whiskers: "#948e87", pixels: [[14, 5, "#7e7971"], [14, 6, "#7e7971"], [14, 7, "#7e7971"], [14, 8, "#7e7971"], [14, 9, "#7e7971"], [14, 10, "#7e7971"], [14, 11, "#7e7971"], [33, 5, "#7e7971"], [33, 6, "#7e7971"], [33, 7, "#7e7971"], [33, 8, "#7e7971"], [33, 9, "#7e7971"], [33, 10, "#7e7971"], [33, 11, "#7e7971"], [20, 12, "#7e7971"], [27, 12, "#7e7971"], [14, 14, "#7e7971"], [15, 14, "#7e7971"], [32, 14, "#7e7971"], [33, 14, "#7e7971"]], marks: [["#716b65", "13:23-24;14:23-24;15:23-24;16:23-24"], ["#68645f", "11:20,27"], ["#716b65", "0:0-47;1:0-47;2:0-47;3:0-47;4:0-47;5:0-47;6:0-47;7:0-47;8:0-47;9:0-47;10:0-17,30-47;11:0-15,32-47;12:0-13,34-47;13:0-13,34-47;14:0-13,34-47"], ["#98948d", "22:23-24"], ["#69645f", "24:13-17,30-34;25:18-21,26-29"], ["#7c7771", "26:22-25"], ["#827d76", "23:21,26"], ["#8f8a83", "23:22-25"], ["#847f78", "24:22,25"], ["#8b857f", "24:23-24"], ["#7e7973", "25:22,25;26:22,25;27:22,25"], ["#86817b", "25:23-24;26:23-24;27:23-24"], ["#807a74", "28:22,25"], ["#7b7670", "29:22,25"], ["#88827c", "28:23-24;29:23-24"], ["#8a857e", "30:23-24;31:23-24"], ["#68645f", "15:16,31;16:14-15,32-33"]] },
   bicolour_mask_paw_up: { detail: true, short: true, jawUp: 1, pixels: [[25, 10, "#1d1d20"], [26, 10, "#1d1d20"], [14, 16, "#1d1d20"], [33, 15, "#1d1d20"], [33, 16, "#1d1d20"], [33, 18, "#1d1d20"], [33, 19, "#1d1d20"], [24, 12, "#f1ece3"], [24, 13, "#f1ece3"], [30, 13, "#f1ece3"], [31, 13, "#f1ece3"], [30, 14, "#f1ece3"], [31, 14, "#f1ece3"], [22, 16, "#f1ece3"], [22, 17, "#f1ece3"], [27, 19, "#f1ece3"]], fur: "#f1ece3", tailW: 0.75, tailWrap: true, sides: "#1d1d20", tailColor: "#1d1d20", cuffs: "#1d1d20", pawUp: true, small: true, ears: "#1d1d20", nose: "#2a2324", eyes: "#b9a843", mouth: "#7a6a62", marks: [["#1d1d20", "0:0-47;1:0-47;2:0-47;3:0-47;4:0-47;5:0-47;6:0-47;7:0-23,27-47;8:0-23,28-47;9:0-23,29-47"], ["#1d1d20", "10:30-47;11:30-47;12:30-31,33-47;13:30-31,33-47"], ["#1d1d20", "10:17-20;11:16-21;12:15-22;13:14-22;14:14-22;15:15-22"], ["#1d1d20", "10:0-23;11:0-23;12:0-23"], ["#1d1d20", "15:23-26;16:22-28;17:22-28;18:21-28;19:21-27;20:21-26;21:22-25;22:23-24"], ["#1d1d20", "7:24-26;8:24-26;9:24,27;10:24,28-29;11:24,29;12:24;13:23;14:23-26;16:16-17,21"], ["#1d1d20", "14:18-19;15:18-20"], ["#1d1d20", "36:31-47;37:31-47;38:31-47;39:31-47;40:31-47"]] },
   // Common breeds and coats.
   orange_tabby: { detail: true, small: true, fur: "#d0813f", tabby: true, tabbyDark: "#8f4c1f", pale: "#ecc9a0", eyes: "#c9a23a", innerEar: "#e8a19a", nose: "#c96b67", spottedBelly: true, plainBelly: true },
