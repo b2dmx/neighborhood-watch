@@ -4,7 +4,8 @@ one (OpenVINO and the GPU driver stay resident for as long as a process has used
 
 Protocol on stdin/stdout: pickled (op, payload) requests, each answered by a pickled reply.
     ("info", None)                     -> {"name", "dir", "size", "labels", "device", "available"}
-    ("detect", (width, height, rgb))   -> [{"label", "confidence", "box"[, "name", "names"]}, ...]
+    ("detect", (width, height, rgb))   -> {"found": [{"label", "confidence", "box"[, "name", "names"]}, ...],
+                                           "device", "gpu_error"}
 A failed request answers {"error": "<message>"}. The worker exits when stdin closes.
 """
 from __future__ import annotations
@@ -67,7 +68,8 @@ def main() -> None:
                 }
             elif op == "detect":
                 w, h, rgb = payload
-                reply = model.detect(Image.frombytes("RGB", (w, h), rgb))
+                found = model.detect(Image.frombytes("RGB", (w, h), rgb))
+                reply = {"found": found, "device": model.device, "gpu_error": model.gpu_error}
             else:
                 reply = {"error": f"unknown op {op!r}"}
         except Exception as err:  # noqa: BLE001 - report it; the next request may work

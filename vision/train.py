@@ -827,14 +827,15 @@ def metrics(scores: list[float], evals: list[Sample], threshold: float) -> dict:
 
 
 def better(before: dict, after: dict) -> bool:
-    """Names more held-back animals right without missing more of them; or misses fewer and
-    makes at least 10% fewer mistakes in all (misses plus false alarms), naming no fewer
-    right. (A false alarm only costs an AI call; a miss loses a sighting.)"""
+    """Names more held-back animals right without missing more of them or raising more false
+    alarms; or misses fewer and makes at least 10% fewer mistakes in all (misses plus false
+    alarms), naming no fewer right. (Every false alarm is an AI call on an empty picture, so
+    a few more names right never pays for more of them; only fewer misses can.)"""
     if not after["animals"]:
         return False
     mistakes = lambda m: m["misses"] + m["false_alarms"]  # noqa: E731
     named, named_before = after.get("named_right", 0), before.get("named_right", 0)
-    alarms_ok = after["false_alarms"] <= max(before["false_alarms"] * 1.5, before["false_alarms"] + 5)
+    alarms_ok = after["false_alarms"] <= before["false_alarms"]
     if named > named_before and after["misses"] <= before["misses"] and alarms_ok:
         return True
     return (

@@ -44,7 +44,7 @@ from aiohttp import web
 from PIL import Image, UnidentifiedImageError
 
 
-VERSION = "0.45.9"  # shown in the page's credits; a test keeps it the same as the integration's
+VERSION = "0.45.10"  # shown in the page's credits; a test keeps it the same as the integration's
 MODEL_DIR = Path(os.environ.get("NW_MODEL", "/models/megadetector"))
 DECODE_PIXELS = 3_100_000  # decode no bigger than about this: enough detail for the tiles
 SCAN_ROOT = Path(os.environ.get("NW_SCAN_ROOT", "/scan"))
@@ -112,6 +112,8 @@ class DetectorProcess:
         self.proc: subprocess.Popen | None = None
         self.info: dict = {}  # from the last process started: name, size, labels, device...
         self.last_used = 0.0
+        self.gpu_error = ""  # why the running process left the GPU for the CPU, if it did
+        self.last: dict = {}  # how the last real detection went: {"ok", "at"[, "error"]}
 
     @property
     def loaded(self) -> bool:
@@ -134,6 +136,7 @@ class DetectorProcess:
         )
         try:
             self.info = self._ask("info")
+            self.gpu_error = ""
         except Exception:
             self._stop()
             raise
@@ -158,7 +161,7 @@ class DetectorProcess:
                     self._stop()
                     self._start()
                 try:
-                    return self._ask("detect", payload)
+                    return self._found(self._ask("detect", payload))
                 except (EOFError, OSError, pickle.UnpicklingError):
                     self._stop()
                     if attempt == 2:
@@ -166,6 +169,14 @@ class DetectorProcess:
                 finally:
                     self.last_used = time.monotonic()
         return []
+
+    def _found(self, reply) -> list[dict]:
+        """The detections in a worker's reply; it also says which device really answered."""
+        if not isinstance(reply, dict):  # an older worker
+            return reply
+        self.info = {**self.info, "device": reply.get("device") or self.info.get("device")}
+        self.gpu_error = reply.get("gpu_error") or ""
+        return reply.get("found", [])
 
     def refresh(self) -> None:
         """Stop the process and read the served model's details again (after a model switch
@@ -182,7 +193,7 @@ class DetectorProcess:
             if not self.loaded:
                 self._stop()
                 self._start()
-                self._ask("detect", (32, 32, bytes(32 * 32 * 3)))  # the first run compiles it
+                self._found(self._ask("detect", (32, 32, bytes(32 * 32 * 3))))  # the first run compiles it
                 self.last_used = time.monotonic()
 
     def stop_if_idle(self, idle: float) -> bool:
@@ -721,6 +732,10 @@ async def health(_request: web.Request) -> web.Response:
                 for name, score in (info.get("per_name") or {}).items()
             },
             "loaded": _det.loaded,  # the detector process is running (it stops when idle)
+            # How the last picture went (a service can be up while every picture fails), and
+            # why it is on the CPU when the GPU refused a picture.
+            "last_detect": _det.last,
+            "gpu_error": _det.gpu_error,
             "training": training_running(),
             "available": info.get("available", []),  # what OpenVINO can use here (CPU, GPU, NPU)
             "dri": sorted(p.name for p in Path("/dev/dri").glob("*")) if Path("/dev/dri").exists() else [],
@@ -1019,7 +1034,9 @@ async def detect_endpoint(request: web.Request) -> web.Response:
     except (UnidentifiedImageError, OSError) as err:
         return web.json_response({"error": f"not an image: {err}"}, status=400)
     except Exception as err:  # noqa: BLE001 - e.g. the GPU failed
+        _det.last = {"ok": False, "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "error": str(err).strip()[-300:]}
         return web.json_response({"error": f"detection failed: {err}"}, status=500)
+    _det.last = {"ok": True, "at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
     return web.json_response(
         {
             "width": ow,

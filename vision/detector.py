@@ -16,6 +16,7 @@ import math
 import os
 from pathlib import Path
 import re
+import sys
 import threading
 import time
 
@@ -135,6 +136,7 @@ class Detector:
         self.lock = threading.Lock()
         self._model = None  # (compiled model, its output)
         self.last_used = 0.0
+        self.gpu_error = ""  # why it left the GPU for the CPU, if it did
         del model
 
     @property
@@ -158,6 +160,27 @@ class Detector:
                 _gpu_failed = True
             self._model = (compiled, compiled.output(0))
         return self._model
+
+    def infer(self, tensor: np.ndarray) -> np.ndarray:
+        """The model's raw output for one input. A GPU that refuses the picture (its memory
+        is taken by something else: CL_OUT_OF_RESOURCES) is answered by the CPU instead, and
+        the CPU is kept for as long as this process lives; the next process tries the GPU
+        again. Slower, but a picture is never left without an answer."""
+        global _gpu_failed  # noqa: PLW0603
+        with self.lock:
+            compiled, output = self.load()
+            try:
+                return compiled(tensor)[output][0]
+            except Exception as err:  # noqa: BLE001 - whatever the GPU driver raises
+                if self.device != "GPU":
+                    raise
+                self.gpu_error = (str(err).strip().splitlines() or [type(err).__name__])[-1][:200]
+                print(f"The GPU refused a picture ({self.gpu_error}); using the CPU", file=sys.stderr, flush=True)
+                self._model = None
+                self.wanted = "CPU"
+                _gpu_failed = True
+                compiled, output = self.load()
+                return compiled(tensor)[output][0]
 
     def letterbox(self, img: Image.Image) -> tuple[np.ndarray, float, int, int]:
         """Scale to fit size x size keeping the aspect, pad with grey (as YOLO was trained)."""
@@ -200,10 +223,7 @@ class Detector:
         score, above min_conf. The output is YOLO's [1, 4 + classes, anchors]: cx, cy, w, h in
         input pixels, then one (already sigmoid) score per class."""
         tensor, scale, left, top = self.letterbox(img)
-        with self.lock:
-            compiled, output = self.load()
-            raw = compiled(tensor)[output][0]
-        raw = raw.T
+        raw = self.infer(tensor).T
         scores_all = raw[:, 4:]
         if self.named:
             cls, conf = self.classify(scores_all)

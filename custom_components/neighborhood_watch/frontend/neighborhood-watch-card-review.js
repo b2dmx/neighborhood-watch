@@ -15,8 +15,8 @@ function shrinkAway(card) {
   const box = card.getBoundingClientRect();
   // Alone in its row (a phone, or the last row): its height and the gap above or below close too.
   const alone = [...grid.children].every((c) => c === card || Math.abs(c.getBoundingClientRect().top - box.top) > 1);
-  const from = { opacity: 1, transform: "scale(1)" };
-  const to = { opacity: 0, transform: "scale(0.9)" };
+  const from = { opacity: 1 };  // it fades; a card never changes size
+  const to = { opacity: 0 };
   if (alone) {
     const style = getComputedStyle(card);
     const gap = parseFloat(getComputedStyle(grid).rowGap) || 0;
